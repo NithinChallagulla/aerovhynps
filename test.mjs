@@ -4,9 +4,13 @@ import fs from "node:fs";
 let db,
   version = 0,
   rev = 0;
+const files = new Map();
 const store = {
+  get: async (key) => structuredClone(files.get(key)),
+  delete: async (key) => files.delete(key),
   getWithMetadata: async () => structuredClone(db),
-  setJSON: async (_, data, opts) => {
+  setJSON: async (key, data, opts) => {
+    if (key !== "workspace.json") return files.set(key, structuredClone(data));
     assert(db ? opts.onlyIfMatch === db.etag : opts.onlyIfNew);
     db = { data: structuredClone(data), etag: String(++version) };
     return { modified: true };
@@ -52,6 +56,22 @@ const id = (
   })
 ).tasks[0].id;
 assert.equal((await call(j, "load")).tasks.length, 0);
+assert.equal(files.size, 4);
+assert.equal(files.get(db.data.files.taran).tasks.length, 1);
+assert.equal(files.get(db.data.files.pranav).tasks.length, 0);
+assert.equal((await call(j, "load")).projects.length, 0);
+assert.equal((await call(i, "load")).projects.length, 1);
+const post = (await call(i, "update", { text: "Progress" })).updates[0];
+await call(j, "remove", { kind: "updates", id: post.id }, 403);
+assert.equal(
+  (await call(i, "remove", { kind: "updates", id: post.id })).updates.length,
+  0,
+);
+const other = (await call(j, "update", { text: "Hi" })).updates[0];
+await call(a, "remove", { kind: "updates", id: other.id });
+await call(a, "project", { title: "Private", owner: "mithilesh" });
+assert.equal((await call(j, "load")).projects[0].title, "Private");
+assert.equal((await call(i, "load")).projects.length, 1);
 await call(j, "comment", { id, text: "test" }, 403);
 await call(i, "project", { title: "test" }, 403);
 await call(i, "stage", { id, stage: "Done" }, 403);
@@ -60,15 +80,37 @@ await call(i, "stage", { id, stage: "In review" });
 await call(a, "stage", { id, stage: "Done", rev: 0 }, 409);
 await call(a, "stage", { id, stage: "Done" });
 assert.equal((await call(i, "load")).tasks[0].stage, "Done");
+for (const owner of ["rithesh", "taran"]) {
+  await call(a, "task", {
+    id,
+    project,
+    owner,
+    priority: "High",
+    title: "Draft",
+    due: "2030-01-01",
+  });
+  assert.equal(
+    files.get(db.data.files[owner]).tasks[0].comments[0].text,
+    "Ready",
+  );
+  assert.equal(
+    files.get(db.data.files[owner === "taran" ? "rithesh" : "taran"]).projects
+      .length,
+    0,
+  );
+  assert.equal(files.size, 4);
+}
 await call(a, "person", { user: "taran", name: "One", disabled: true });
 await call(i, "load", {}, 401);
 await call(a, "logout");
 await call(a, "load", {}, 401);
 
-db.data.users = {admin: db.data.users.admin, intern1: {name:"Legacy"}};
-await call("", "login", {user:"intern1",password:"invalid"},401);
+db.data.tasks = files.get(db.data.files.taran).tasks;
+delete db.data.files;
+db.data.users = { admin: db.data.users.admin, intern1: { name: "Legacy" } };
+await call("", "login", { user: "intern1", password: "invalid" }, 401);
 await login("taran");
 assert(!db.data.users.intern1);
-assert.equal(db.data.tasks.length,1);
+assert.equal(files.get(db.data.files.taran).tasks.length, 1);
 
 console.log("All checks passed");

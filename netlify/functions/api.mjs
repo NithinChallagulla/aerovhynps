@@ -39,7 +39,7 @@ export async function handle(req, store) {
       rev: 0,
     };
     // Retain historical author IDs and leave legacy tasks for admin reassignment.
-    if (Object.keys(d.users).some(key => /^intern[1-4]$/.test(key))) {
+    if (Object.keys(d.users).some((key) => /^intern[1-4]$/.test(key))) {
       d.users = { ...structuredClone(initial), admin: d.users.admin };
       d.rev++;
     }
@@ -62,8 +62,9 @@ export async function handle(req, store) {
       check(
         Object.hasOwn(users, id) &&
           !users[id].disabled &&
-          scryptSync(String(b.password), users[id].salt ?? id, 32).toString("hex") ===
-            users[id].hash,
+          scryptSync(String(b.password), users[id].salt ?? id, 32).toString(
+            "hex",
+          ) === users[id].hash,
         "Incorrect credentials or inactive account",
         401,
       );
@@ -83,6 +84,28 @@ export async function handle(req, store) {
       return v;
     };
     const entry = { id: randomUUID(), by: id, time: now };
+    const members = Object.keys(users).filter((k) => k !== "admin");
+    const previous = {};
+    if (d.files) {
+      const parts = await Promise.all(
+        members.map(async (k) => {
+          const part = await store.get(d.files[k], { type: "json" });
+          check(part, "Assignments changed. Refresh and retry.", 409);
+          previous[k] = JSON.stringify(part);
+          return part.tasks;
+        }),
+      );
+      d.tasks = [...parts.flat(), ...(d.unassigned ?? [])].sort((x, y) =>
+        y.time.localeCompare(x.time),
+      );
+    }
+    const assignments = (k) => {
+      const tasks = d.tasks.filter((t) => t.owner === k);
+      const projects = d.projects.filter(
+        (p) => p.owner === k || tasks.some((t) => t.project === p.id),
+      );
+      return { tasks, projects };
+    };
     let label = "";
     if (!["load", "login", "logout"].includes(a)) {
       check(b.rev === d.rev, "Workspace changed. Refresh and try again.", 409);
@@ -90,6 +113,11 @@ export async function handle(req, store) {
       if (a === "update") {
         d.updates.unshift({ ...entry, text: field("text", 3000) });
         label = admin ? "Posted an announcement" : "Shared a check-in";
+      } else if (a === "remove" && b.kind === "updates") {
+        const post = d.updates.find((u) => u.id === b.id);
+        check(post && (admin || post.by === id));
+        d.updates = d.updates.filter((u) => u !== post);
+        label = "Deleted an update";
       } else if (a === "comment" || a === "stage") {
         check(t && (admin || t.owner === id));
         if (a === "comment") {
@@ -113,12 +141,16 @@ export async function handle(req, store) {
           if (u.disabled) delete u.session;
           if (b.password) {
             check(b.password.length >= 14, "Use at least 14 characters", 400);
-            u.hash = scryptSync(b.password, u.salt ?? b.user, 32).toString("hex");
+            u.hash = scryptSync(b.password, u.salt ?? b.user, 32).toString(
+              "hex",
+            );
             delete u.session;
           }
           label = "Updated " + b.user;
         } else if (a === "project") {
+          check(!b.owner || members.includes(b.owner));
           const p = {
+            owner: b.owner || "",
             title: field("title"),
             description: field("description", 3000, true),
           };
@@ -159,7 +191,7 @@ export async function handle(req, store) {
             });
           label = "Assigned " + data.title + " to " + users[data.owner].name;
         } else if (a === "remove") {
-          check(["tasks", "projects", "updates"].includes(b.kind));
+          check(["tasks", "projects"].includes(b.kind));
           check(
             !d.tasks.some((x) => x.project === b.id),
             "Move the project tasks first",
@@ -180,17 +212,40 @@ export async function handle(req, store) {
       setCookie("", 0);
     }
     if (a !== "load") {
+      // Commit immutable assignment files together via one conditional index write.
+      const files = { ...d.files },
+        created = [],
+        retired = [];
+      await Promise.all(
+        members.map(async (k) => {
+          const part = assignments(k);
+          if (previous[k] === JSON.stringify(part)) return;
+          const key = "assignments/" + k + "/" + randomUUID() + ".json";
+          await store.setJSON(key, part);
+          created.push(key);
+          if (files[k]) retired.push(files[k]);
+          files[k] = key;
+        }),
+      );
+      const { tasks, ...index } = d;
+      index.files = files;
+      index.unassigned = tasks.filter((t) => !members.includes(t.owner));
       const result = await store.setJSON(
         "workspace.json",
-        d,
+        index,
         record ? { onlyIfMatch: record.etag } : { onlyIfNew: true },
+      );
+      await Promise.allSettled(
+        (result.modified ? retired : created).map((key) => store.delete(key)),
       );
       if (!result.modified)
         return reply({ error: "Concurrent update. Refresh and retry." }, 409);
     }
     if (a === "logout") return reply({});
     return reply({
-      ...d,
+      rev: d.rev,
+      updates: d.updates,
+      projects: admin ? d.projects : assignments(id).projects,
       id,
       users: Object.fromEntries(
         Object.entries(users).map(([k, u]) => [

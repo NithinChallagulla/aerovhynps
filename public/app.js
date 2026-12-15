@@ -89,7 +89,7 @@ function login() {
 }
 const empty = (s) => '<p class="empty">' + s + "</p>";
 const post = (u, remove = false) =>
-  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small><div class="copy">${esc(u.text)}</div>${admin && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
+  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small><div class="copy">${esc(u.text)}</div>${(admin || u.by === d.id) && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
 const stage = (t) =>
   `<span class="s${stages.indexOf(t.stage)}">${t.stage}</span>`;
 const pname = (t) =>
@@ -139,7 +139,7 @@ function render() {
  }</section><section><header><h2>Team updates</h2>${btn("Updates", "All →", "quiet")}</header>${
    d.updates
      .slice(0, 3)
-     .map((u) => post(u))
+     .map((u) => post(u, true))
      .join("") || empty("No announcements or check-ins yet.")
  }</section></div>`;
   }
@@ -318,7 +318,12 @@ document.onclick = (e) => {
                   t.priority,
                 ) +
                 input("due", "Due date", t.due, "date")
-              : ""),
+              : select(
+                  "owner",
+                  "Project lead (task assignees also get access)",
+                  [["", "Task assignees only"], ...interns()],
+                  p.owner,
+                )),
         ),
       );
     }
