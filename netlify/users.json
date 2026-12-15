@@ -22,5 +22,10 @@
     "name": "Ravuri Rithesh Venkata Sai Mani",
     "salt": "b584f57db0e6a2e2a06c884a5bf9d5ee",
     "hash": "acf6c7d6c86daa027a4cb23ff7298bce25fcb0bd60e6ab454139d45e8aaa6697"
+  },
+  "vijay": {
+    "name": "Vasadi Vijay Kumar Dass",
+    "salt": "853bf0de6b1b522ddf83732d2f59cc5a",
+    "hash": "019e1611bc12797bdd4ad391b4e80b83493585b38088b7adf4e80612f5769793"
   }
 }

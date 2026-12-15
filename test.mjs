@@ -56,7 +56,18 @@ const id = (
   })
 ).tasks[0].id;
 assert.equal((await call(j, "load")).tasks.length, 0);
-assert.equal(files.size, 4);
+// Simulate an existing four-intern workspace.
+files.delete(db.data.files.vijay);
+delete db.data.files.vijay;
+delete db.data.users.vijay;
+const existing = structuredClone(db.data.files);
+const v = await login("vijay");
+const view = await call(v, "load");
+assert.equal(view.users.vijay.name, "Vasadi Vijay Kumar Dass");
+assert.deepEqual(view.tasks, []);
+assert.deepEqual(view.projects, []);
+for (const [user,key] of Object.entries(existing)) assert.equal(db.data.files[user],key);
+assert.equal(files.size, 5);
 assert.equal(files.get(db.data.files.taran).tasks.length, 1);
 assert.equal(files.get(db.data.files.pranav).tasks.length, 0);
 assert.equal((await call(j, "load")).projects.length, 0);
@@ -98,7 +109,7 @@ for (const owner of ["rithesh", "taran"]) {
       .length,
     0,
   );
-  assert.equal(files.size, 4);
+  assert.equal(files.size, 5);
 }
 await call(a, "person", { user: "taran", name: "One", disabled: true });
 await call(i, "load", {}, 401);

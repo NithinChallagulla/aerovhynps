@@ -43,6 +43,9 @@ export async function handle(req, store) {
       d.users = { ...structuredClone(initial), admin: d.users.admin };
       d.rev++;
     }
+    // Only initialize the new account once, preserving later admin changes.
+    const addingVijay = !Object.hasOwn(d.users, "vijay");
+    if (addingVijay) d.users.vijay = structuredClone(initial.vijay);
     const users = d.users,
       token = req.headers.get("cookie")?.match(/(?:^|; *)av=([a-f0-9]+)/)?.[1];
     let id = Object.keys(users).find(
@@ -89,6 +92,7 @@ export async function handle(req, store) {
     if (d.files) {
       const parts = await Promise.all(
         members.map(async (k) => {
+          if (addingVijay && k === "vijay") return [];
           const part = await store.get(d.files[k], { type: "json" });
           check(part, "Assignments changed. Refresh and retry.", 409);
           previous[k] = JSON.stringify(part);

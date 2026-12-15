@@ -1,6 +1,6 @@
 # Aerovhyn
 
-A private workspace for one administrator and four interns.
+A private workspace for one administrator and five interns.
 
 ## Deploy
 
@@ -11,10 +11,10 @@ A private workspace for one administrator and four interns.
 
 ## Storage and access
 
-The Netlify Function stores a shared index and project catalog in workspace.json alongside versioned assignments/<username>/<version>.json files for each intern in the site’s workspace Blobs store. Git holds initial account hashes only. After initialization editing the seed does not change accounts. Keep the admin password safe. Each login replaces that account's previous session and expires after 12 hours. Use separate browser profiles for simultaneous accounts.
+The Netlify Function stores a shared index and project catalog in workspace.json alongside versioned assignments/<username>/<version>.json files for each intern in the site’s workspace Blobs store. Git holds initial account hashes only. Existing accounts retain their settings. The new Vijay account is added automatically on upgrade. Keep the admin password safe. Each login replaces that account's previous session and expires after 12 hours. Use separate browser profiles for simultaneous accounts.
 
 Use a single trusted production site. Avoid untrusted deploy previews with access to site storage. Treat the JSON as confidential. Back up the index and referenced files privately before destructive changes. Deletions are permanent. The activity feed keeps 300 entries. The server reads the assignment files and replaces changed files using a conditional index update and is intended for a small team. Conflicting writes are rejected. Copy any unsaved text before refreshing.
 
 ## Development
 
-Use Node 22 and npm ci. Run Netlify Dev with a separate development store. A plain static server cannot run the API. Run npm test -- /path/to/Private-logins.txt with the original five seed credentials (username and password separated by whitespace per line). Tests use an in-memory store and do not touch live data. Never commit passwords.
+Use Node 22 and npm ci. Run Netlify Dev with a separate development store. A plain static server cannot run the API. Run npm test -- /path/to/Private-logins.txt with the original six seed credentials (username and password separated by whitespace per line). Tests use an in-memory store and do not touch live data. Never commit passwords.
