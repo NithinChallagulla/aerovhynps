@@ -384,33 +384,7 @@ aside {
   background: linear-gradient(165deg, #101634, #1c2350);
   overflow: auto;
 }
-aside strong,
-.login strong {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  letter-spacing: -0.5px;
-}
-aside i,
-.login i {
-  font-size: 0;
-  display: inline-block;
-  width: 32px;
-  height: 30px;
-  background: #ccfa91;
-  clip-path: polygon(
-    0 98%,
-    47% 0,
-    61% 29%,
-    27% 98%,
-    39% 98%,
-    67% 42%,
-    96% 98%,
-    72% 98%,
-    66% 82%,
-    58% 98%
-  );
-}
+
 .login section,
 .scene {
   position: relative;
@@ -632,9 +606,7 @@ aside nav button:hover {
   aside {
     overflow: visible;
   }
-  aside strong {
-    padding: 4px 0 12px;
-  }
+
   .login form h1 {
     font-size: 30px;
   }
@@ -645,3 +617,12 @@ aside nav button:hover {
   }
 }
 #loginError:empty{display:none} #loginError{color:#a41c38;font-weight:600}
+
+.brand{width:158px;aspect-ratio:1.59;overflow:hidden;border-radius:14px;flex:none;background:#f1eee9}
+.brand img{display:block;width:100%;height:auto;transform:translateY(-6%)}
+.loading{margin:35vh auto}
+aside .brand{margin:0 auto}
+aside small{margin-top:24px}
+.login .brand{width:clamp(146px,14vw,209px)}
+.login section{gap:clamp(32px,9vh,106px)}
+@media(max-width:760px){aside .brand,.login .brand{width:108px;margin:0 0 10px}.login section{gap:10px}footer{top:21px}}

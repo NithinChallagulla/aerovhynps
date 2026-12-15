@@ -31,7 +31,7 @@ const input = (name, title, value = "", type = "text", extra = "required") =>
   `<label>${title}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const area = (name, title, value = "") =>
   `<label>${title}<textarea maxlength="3000" name="${name}">${esc(value)}</textarea></label>`;
-const brand = "<strong><i>◢</i> Aerovhyn</strong>";
+const brand = '<div class="brand"><img src="/aerovhyn.png" alt="Aerovhyn" width="639" height="549"></div>';
 const date = (v) =>
   new Date(v).toLocaleString("en", {
     month: "short",
