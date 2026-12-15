@@ -1,0 +1,339 @@
+const $ = (s) => document.querySelector(s),
+  app = $("#app"),
+  modal = $("dialog");
+const esc = (v) =>
+  String(v ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+const stages = ["To do", "In progress", "Blocked", "In review", "Done"];
+let d,
+  admin,
+  page = "Overview",
+  query = "",
+  status = "",
+  owner = "",
+  project = "",
+  timer;
+const btn = (action, title, cls = "", id = "") =>
+  `<button type="button" data-action="${action}" data-id="${id}" class="${cls}">${title}</button>`;
+const options = (items, value) =>
+  items
+    .map(
+      ([k, v]) =>
+        `<option value="${esc(k)}" ${value === k ? "selected" : ""}>${esc(v)}</option>`,
+    )
+    .join("");
+const pairs = (a) => a.map((x) => [x, x]);
+const select = (name, title, items, value) =>
+  `<label>${title}<select name="${name}">${options(items, value)}</select></label>`;
+const input = (name, title, value = "", type = "text", extra = "required") =>
+  `<label>${title}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
+const area = (name, title, value = "") =>
+  `<label>${title}<textarea maxlength="3000" name="${name}">${esc(value)}</textarea></label>`;
+const brand = "<strong><i>◢</i> Aerovhynps</strong>";
+const date = (v) =>
+  new Date(v).toLocaleString("en", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+const name = (k) => esc(d.users[k].name);
+const interns = () =>
+  Object.entries(d.users)
+    .filter(([k]) => k !== "admin")
+    .map(([k, u]) => [k, u.name + (u.disabled ? " (inactive)" : "")]);
+const projects = () => d.projects.map((p) => [p.id, p.title]);
+const late = (t) =>
+  t.stage !== "Done" && new Date(t.due + "T23:59:59") < new Date();
+function notify(s) {
+  const o = $("output");
+  o.textContent = s;
+  o.hidden = false;
+  if (modal.open) modal.append(o);
+  clearTimeout(timer);
+  timer = setTimeout(() => (o.hidden = true), 4500);
+}
+modal.onclose = () => {
+  if ($("dialog output")) document.body.append($("dialog output"));
+};
+async function api(action, b = {}) {
+  try {
+    const res = await fetch("/.netlify/functions/api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, rev: d?.rev, ...b }),
+    });
+    const data = await res.json();
+    if (res.status === 401 || (action === "logout" && res.ok)) {
+      d = null;
+      page = "Overview";
+      query = status = owner = project = "";
+      modal.close();
+      login();
+      if (action === "login") notify(data.error);
+      return;
+    }
+    if (!res.ok) return notify(data.error);
+    d = data;
+    admin = d.id === "admin";
+    modal.close();
+    render();
+  } catch {
+    notify("Cannot reach workspace. Check your connection and retry.");
+  }
+}
+function login() {
+  app.innerHTML = `<main class="login"><section>${brand}<div><small>INTERNSHIP PROGRAM</small><h1>Room to grow.</h1><p>One place for projects, feedback and daily progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${select("user", "Account", pairs(["intern1", "intern2", "intern3", "intern4", "admin"]))}${input("password", "Password", "", "password")}<button class="primary">Sign in &nbsp; →</button></form></main>`;
+}
+const empty = (s) => '<p class="empty">' + s + "</p>";
+const post = (u, remove = false) =>
+  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small><div class="copy">${esc(u.text)}</div>${admin && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
+const stage = (t) =>
+  `<span class="s${stages.indexOf(t.stage)}">${t.stage}</span>`;
+const pname = (t) =>
+  esc(d.projects.find((p) => p.id === t.project)?.title || "General");
+const row = (t) =>
+  btn(
+    "detail",
+    `<div><b>${esc(t.title)}</b><small>${pname(t)} · ${name(t.owner)}</small></div><em class="${t.priority}">${t.priority}</em>${stage(t)}<small class="${late(t) ? "High" : ""}">${late(t) ? "Overdue · " : ""}${esc(t.due)}</small>`,
+    "row",
+    t.id,
+  );
+const sorted = () =>
+  [...d.tasks].sort(
+    (a, b) =>
+      Number(a.stage === "Done") - Number(b.stage === "Done") ||
+      a.due.localeCompare(b.due),
+  );
+function render() {
+  const pages = [
+    "Overview",
+    "Tasks",
+    "Projects",
+    "Updates",
+    ...(admin ? ["Team", "Activity"] : []),
+  ];
+  const tasks = d.tasks,
+    done = tasks.filter((t) => t.stage === "Done").length;
+  let body = "";
+  if (page === "Overview") {
+    body = `<div class="stats">${[
+      ["Open tasks", tasks.length - done],
+      ["In review", tasks.filter((t) => t.stage === "In review").length],
+      ["Overdue", tasks.filter(late).length],
+      ["Completed", done],
+    ]
+      .map(([s, n], i) =>
+        btn("metric", s + "<h1>" + n + "</h1>", "stat c" + i, i),
+      )
+      .join("")}</div>
+ <div class="split"><section><header><h2>Up next</h2>${btn("Tasks", "View all →", "quiet")}</header>${
+   sorted()
+     .filter((t) => t.stage !== "Done")
+     .slice(0, 6)
+     .map(row)
+     .join("") ||
+   empty(admin ? "Create a task to assign work." : "No open assignments.")
+ }</section><section><header><h2>Team updates</h2>${btn("Updates", "All →", "quiet")}</header>${
+   d.updates
+     .slice(0, 3)
+     .map((u) => post(u))
+     .join("") || empty("No announcements or check-ins yet.")
+ }</section></div>`;
+  }
+  if (page === "Tasks")
+    body = `<section><div class="filters"><input placeholder="Search tasks" aria-label="Search tasks" value="${esc(query)}">${select("status", "", [["", "All statuses"], ...pairs([...stages, "Overdue", "Open"])], status)}${admin ? select("owner", "", [["", "Everyone"], ...interns()], owner) : ""}${select("project", "", [["", "All projects"], ...projects()], project)}</div><div id="rows"></div></section>`;
+  if (page === "Projects")
+    body =
+      '<div class="grid">' +
+      (d.projects
+        .map((p) => {
+          const list = tasks.filter((t) => t.project === p.id),
+            n = list.filter((t) => t.stage === "Done").length;
+          return `<section><h2>${esc(p.title)}</h2><p class="copy">${esc(p.description)}</p><small>${n} of ${list.length} ${admin ? "" : "personal "}tasks complete</small><progress value="${n}" max="${list.length || 1}"></progress>${btn("view", "Tasks →", "", p.id)}${admin ? btn("project", "Edit", "quiet", p.id) + btn("projects", "Delete", "quiet", p.id) : ""}</section>`;
+        })
+        .join("") || empty("No projects yet.")) +
+      "</div>";
+  if (page === "Team")
+    body =
+      '<div class="grid">' +
+      interns()
+        .map(
+          ([k, v]) =>
+            `<section><small>${k}</small><h2>${esc(v)}</h2><p>${tasks.filter((t) => t.owner === k && t.stage !== "Done").length} open tasks</p>${btn("person", "Manage account", "", k)}</section>`,
+        )
+        .join("") +
+      "</div>";
+  if (page === "Updates" || page === "Activity")
+    body =
+      "<section>" +
+        (page === "Updates" ? d.updates : d.history)
+          .map((u) => post(u, page === "Updates"))
+          .join("") +
+        "</section>" || "";
+  const add =
+    page === "Updates"
+      ? btn("update", admin ? "+ Announcement" : "+ Check-in", "primary")
+      : admin && page === "Projects"
+        ? btn("project", "+ New project", "primary")
+        : admin && ["Overview", "Tasks"].includes(page)
+          ? btn("task", "+ New task", "primary")
+          : "";
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
+  if (page === "Tasks") filter();
+}
+function filter() {
+  $("#rows").innerHTML =
+    sorted()
+      .filter(
+        (t) =>
+          (!owner || t.owner === owner) &&
+          (!project || t.project === project) &&
+          (!status ||
+            status === t.stage ||
+            (status === "Overdue" && late(t)) ||
+            (status === "Open" && t.stage !== "Done")) &&
+          (t.title + " " + t.description)
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+      )
+      .map(row)
+      .join("") || empty("No matching tasks.");
+}
+document.oninput = (e) => {
+  if (e.target.closest(".filters")) {
+    const el = e.target;
+    if (!el.name) query = el.value;
+    if (el.name === "status") status = el.value;
+    if (el.name === "owner") owner = el.value;
+    if (el.name === "project") project = el.value;
+    filter();
+  }
+};
+const form = (a, id, fields, label = "Save") =>
+  `<form data-form="${a}" data-id="${id}">${fields}<button class="primary">${label}</button></form>`;
+function show(title, body) {
+  if ($("dialog output")) document.body.append($("dialog output"));
+  modal.innerHTML =
+    "<header><h2>" +
+    title +
+    "</h2>" +
+    btn("close", "✕", "quiet") +
+    "</header>" +
+    body;
+  modal.showModal();
+}
+document.onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target;
+  api(f.dataset.form, {
+    id: f.dataset.id,
+    ...Object.fromEntries(new FormData(f)),
+  });
+};
+document.onclick = (e) => {
+  const el = e.target.closest("[data-action]");
+  if (!el) return;
+  const { action: a, id } = el.dataset;
+  const t = d.tasks.find((x) => x.id === id) || {},
+    p = d.projects.find((x) => x.id === id) || {};
+  switch (a) {
+    case "close":
+      return modal.close();
+    case "load":
+    case "logout":
+      return api(a);
+    case "tasks":
+    case "projects":
+    case "updates":
+      if (confirm("Permanently delete this item?"))
+        api("remove", { kind: a, id });
+      return;
+    case "detail":
+      return show(
+        esc(t.title),
+        `<p>${pname(t)} · ${name(t.owner)} · ${t.priority} priority · Due ${t.due}</p><div class="copy">${esc(t.description)}</div>${admin ? btn("task", "Edit", "", id) + btn("tasks", "Delete", "quiet", id) : ""}${admin || t.stage !== "Done" ? form("stage", id, select("stage", "Status", pairs(admin ? stages : stages.slice(0, -1)), t.stage), "Update status") : stage(t)}<h2>Discussion</h2>${t.comments.map((u) => post(u)).join("")}${form("comment", id, area("text", "Feedback, notes or delivery link"), "Post comment")}`,
+      );
+    case "person":
+      return show(
+        "Manage " + id,
+        form(
+          a,
+          "",
+          '<input type="hidden" name="user" value="' +
+            id +
+            '">' +
+            input("name", "Display name", d.users[id].name) +
+            input(
+              "password",
+              "New password (optional)",
+              "",
+              "password",
+              'minlength="14" autocomplete="new-password"',
+            ) +
+            '<label><input type="checkbox" name="disabled" ' +
+            (d.users[id].disabled ? "checked" : "") +
+            "> Disable access</label>",
+        ),
+      );
+    case "update":
+      return show(
+        admin ? "Announcement" : "Daily check-in",
+        form(
+          a,
+          "",
+          area(
+            "text",
+            admin
+              ? "Message for everyone"
+              : "Progress, next steps and blockers • visible to everyone",
+          ),
+          "Publish",
+        ),
+      );
+    case "task":
+    case "project": {
+      const item = a === "task" ? t : p;
+      return show(
+        (id ? "Edit " : "New ") + a,
+        form(
+          a,
+          id,
+          input("title", "Title", item.title) +
+            area("description", "Description", item.description) +
+            (a === "task"
+              ? select("owner", "Assign to", interns(), t.owner) +
+                select(
+                  "project",
+                  "Project",
+                  [["", "General"], ...projects()],
+                  t.project || project,
+                ) +
+                select(
+                  "priority",
+                  "Priority",
+                  pairs(["Normal", "High", "Low"]),
+                  t.priority,
+                ) +
+                input("due", "Due date", t.due, "date")
+              : ""),
+        ),
+      );
+    }
+    default:
+      query = owner = status = project = "";
+      page = a;
+      if (a === "view") {
+        page = "Tasks";
+        project = id;
+      }
+      if (a === "metric") {
+        page = "Tasks";
+        status = ["Open", "In review", "Overdue", "Done"][id];
+      }
+      render();
+  }
+};
+api("load");
