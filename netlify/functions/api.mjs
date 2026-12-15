@@ -1,7 +1,59 @@
 import { getStore } from "@netlify/blobs";
-import { randomBytes, randomUUID, scryptSync, createHash } from "node:crypto";
+import {
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+  scryptSync,
+  createHash,
+} from "node:crypto";
 import initial from "../users.json" with { type: "json" };
 const hash = (s) => createHash("sha256").update(s).digest("hex");
+
+const derive = (password, salt, strong) =>
+  scryptSync(
+    password,
+    salt,
+    32,
+    strong ? { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 } : {},
+  );
+function matches(user, password) {
+  return (
+    typeof password === "string" &&
+    password.length <= 256 &&
+    timingSafeEqual(
+      derive(password, user.salt, user.strong),
+      Buffer.from(user.verifier, "hex"),
+    )
+  );
+}
+function replacePassword(user, password, temporary) {
+  check(
+    typeof password === "string" &&
+      password.trim().length >= 15 &&
+      password.length <= 256 &&
+      new Set(password).size >= 5,
+    "Use 15–256 characters with at least five distinct characters.",
+    400,
+  );
+  const prior = {
+    salt: user.salt,
+    strong: user.strong,
+    verifier: user.verifier,
+  };
+  const history = [prior, ...(user.history ?? [])];
+  check(
+    !history.some((old) => matches(old, password)),
+    "Choose a password you haven't used recently.",
+    400,
+  );
+  user.history = history.slice(0, 4);
+  user.salt = randomBytes(16).toString("hex");
+  user.strong = true;
+  user.verifier = derive(password, user.salt, true).toString("hex");
+  user.pending = temporary;
+  delete user.auth;
+  delete user.failures;
+}
 const stages = ["To do", "In progress", "Blocked", "In review", "Done"];
 const check = (ok, error = "Access denied", status = 403) => {
   if (!ok) throw { error, status };
@@ -22,6 +74,12 @@ export async function handle(req, store) {
     check(
       req.method === "POST" &&
         req.headers.get("content-type") === "application/json",
+    );
+    const origin = req.headers.get("origin");
+    check(!origin || origin === new URL(req.url).origin);
+    check(
+      !req.headers.has("sec-fetch-site") ||
+        req.headers.get("sec-fetch-site") === "same-origin",
     );
     const raw = await req.text();
     check(raw.length < 20000, "Request too large", 400);
@@ -46,39 +104,72 @@ export async function handle(req, store) {
     // Only initialize the new account once, preserving later admin changes.
     const addingVijay = !Object.hasOwn(d.users, "vijay");
     if (addingVijay) d.users.vijay = structuredClone(initial.vijay);
+    // Retire old hashes and sessions together so earlier builds cannot authorize them.
+    for (const [key, user] of Object.entries(d.users)) {
+      if (user.hash) {
+        user.verifier = user.hash;
+        user.salt ??= key;
+        user.pending = key !== "admin";
+        delete user.hash;
+        delete user.session;
+      }
+    }
     const users = d.users,
-      token = req.headers.get("cookie")?.match(/(?:^|; *)av=([a-f0-9]+)/)?.[1];
+      token = req.headers
+        .get("cookie")
+        ?.match(/(?:^|; *)__Host-av=([a-f0-9]+)/)?.[1];
     let id = Object.keys(users).find(
       (k) =>
-        token &&
-        users[k].session === hash(token) &&
-        users[k].expiry > Date.now(),
+        token && users[k].auth === hash(token) && users[k].expiry > Date.now(),
     );
     const setCookie = (v, age) =>
       (cookie =
-        "av=" +
+        "__Host-av=" +
         v +
         "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" +
         age);
-    if (a === "login") {
-      id = String(b.user).trim().toLowerCase();
-      check(
-        Object.hasOwn(users, id) &&
-          !users[id].disabled &&
-          scryptSync(String(b.password), users[id].salt ?? id, 32).toString(
-            "hex",
-          ) === users[id].hash,
-        "Incorrect credentials or inactive account",
-        401,
-      );
+
+    const issue = () => {
       const secret = randomBytes(32).toString("hex");
-      Object.assign(users[id], {
-        session: hash(secret),
-        expiry: Date.now() + 43200000,
-      });
-      setCookie(secret, 43200);
+      const age = users[id].pending ? 900 : 28800;
+      users[id].auth = hash(secret);
+      users[id].expiry = Date.now() + age * 1000;
+      setCookie(secret, age);
+    };
+    if (a === "login") id = String(b.user).trim().toLowerCase();
+    if (a === "login" || a === "password") {
+      check(
+        typeof b.password === "string" && b.password.length <= 256,
+        "Invalid credentials",
+        400,
+      );
+      const u = Object.hasOwn(users, id) ? users[id] : null;
+      const invalid = "Incorrect credentials or inactive account";
+      check(u && !u.disabled, invalid, 401);
+      const last =
+        u.failures?.until > Date.now()
+          ? u.failures
+          : { count: 0, until: Date.now() + 900000 };
+      check(last.count < 5, "Too many attempts. Try again in 15 minutes.", 429);
+      if (!matches(u, b.password)) {
+        u.failures = { ...last, count: last.count + 1 };
+        const saved = await store.setJSON(
+          "workspace.json",
+          d,
+          record ? { onlyIfMatch: record.etag } : { onlyIfNew: true },
+        );
+        check(saved.modified, "Please retry", 409);
+        check(false, invalid, a === "login" ? 401 : 400);
+      }
+      delete u.failures;
+      if (a === "password") replacePassword(u, b.next, false);
+      issue();
     }
     check(id && !users[id].disabled, "Please sign in", 401);
+    if (users[id].pending) {
+      if (a === "load") return reply({ pending: true });
+      check(["login", "logout"].includes(a), "Change your password first.");
+    }
     const admin = id === "admin",
       now = new Date().toISOString();
     const field = (key, max = 200, optional = false) => {
@@ -111,7 +202,7 @@ export async function handle(req, store) {
       return { tasks, projects };
     };
     let label = "";
-    if (!["load", "login", "logout"].includes(a)) {
+    if (!["load", "login", "logout", "password"].includes(a)) {
       check(b.rev === d.rev, "Workspace changed. Refresh and try again.", 409);
       const t = d.tasks.find((x) => x.id === b.id);
       if (a === "update") {
@@ -138,21 +229,23 @@ export async function handle(req, store) {
       } else {
         check(admin);
         if (a === "person") {
-          check(Object.hasOwn(users, b.user) && b.user !== "admin");
+          check(
+            typeof b.user === "string" &&
+              Object.hasOwn(users, b.user) &&
+              b.user !== "admin",
+          );
           let u = users[b.user];
           u.name = field("name", 50);
           u.disabled = !!b.disabled;
-          if (u.disabled) delete u.session;
-          if (b.password) {
-            check(b.password.length >= 14, "Use at least 14 characters", 400);
-            u.hash = scryptSync(b.password, u.salt ?? b.user, 32).toString(
-              "hex",
-            );
-            delete u.session;
-          }
+          if (u.disabled) delete u.auth;
+          if (b.password) replacePassword(u, b.password, true);
           label = "Updated " + b.user;
         } else if (a === "project") {
-          check(!b.owner || members.includes(b.owner));
+          check(
+            b.owner === undefined ||
+              b.owner === "" ||
+              members.includes(b.owner),
+          );
           const p = {
             owner: b.owner || "",
             title: field("title"),
@@ -167,8 +260,10 @@ export async function handle(req, store) {
           label = "Saved project " + p.title;
         } else if (a === "task") {
           check(
-            Object.hasOwn(users, b.owner) &&
+            typeof b.owner === "string" &&
+              Object.hasOwn(users, b.owner) &&
               b.owner !== "admin" &&
+              typeof b.project === "string" &&
               (!b.project || d.projects.some((x) => x.id === b.project)),
           );
           check(
@@ -212,7 +307,7 @@ export async function handle(req, store) {
       d.rev++;
     }
     if (a === "logout") {
-      delete users[id].session;
+      delete users[id].auth;
       setCookie("", 0);
     }
     if (a !== "load") {
@@ -242,10 +337,13 @@ export async function handle(req, store) {
       await Promise.allSettled(
         (result.modified ? retired : created).map((key) => store.delete(key)),
       );
-      if (!result.modified)
+      if (!result.modified) {
+        cookie = undefined;
         return reply({ error: "Concurrent update. Refresh and retry." }, 409);
+      }
     }
     if (a === "logout") return reply({});
+    if (users[id].pending) return reply({ pending: true });
     return reply({
       rev: d.rev,
       updates: d.updates,
@@ -261,8 +359,14 @@ export async function handle(req, store) {
       history: admin ? d.history : [],
     });
   } catch (e) {
+    cookie = undefined;
     return reply(
-      { error: e.error || "Unable to process request" },
+      {
+        error:
+          typeof e.error === "string" && e.status < 500
+            ? e.error
+            : "Unable to process request",
+      },
       e.status || 500,
     );
   }

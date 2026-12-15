@@ -58,16 +58,66 @@ function notify(s) {
 modal.onclose = () => {
   if ($("dialog output")) document.body.append($("dialog output"));
 };
+
+const tabs = new BroadcastChannel("av-session");
+function clearView() {
+  d = null;
+  admin = false;
+  page = "Overview";
+  query = status = owner = project = "";
+  modal.close();
+  if ($("dialog output")) document.body.append($("dialog output"));
+  modal.replaceChildren();
+  app.replaceChildren();
+}
+tabs.onmessage = () => {
+  clearView();
+  location.reload();
+};
+window.addEventListener("pagehide", clearView);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+function passwordFields() {
+  const attrs =
+    'required minlength="15" maxlength="256" autocomplete="new-password"';
+  return (
+    input(
+      "password",
+      "Current password",
+      "",
+      "password",
+      'required autocomplete="current-password"',
+    ) +
+    input("next", "New password", "", "password", attrs) +
+    input("confirm", "Confirm new password", "", "password", attrs) +
+    '<small>Use 15–256 characters. Choose a unique passphrase with at least five distinct characters.</small><button class="primary">Save password</button>'
+  );
+}
+function setup() {
+  app.innerHTML =
+    '<main class="login"><section>' +
+    brand +
+    '<h1>Secure your account</h1></section><form data-form="password"><h2>Set your private password</h2><p>Enter the password you just used, then choose a new one to open your workspace.</p>' +
+    passwordFields() +
+    btn("logout", "Sign out", "quiet") +
+    "</form></main>";
+}
+let busy = false;
 async function api(action, b = {}) {
+  if (busy) return;
   try {
+    busy = true;
     const res = await fetch("/.netlify/functions/api", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, rev: d?.rev, ...b }),
     });
     const data = await res.json();
+    if (res.ok && ["logout", "password", "login"].includes(action))
+      tabs.postMessage("changed");
     if (res.status === 401 || (action === "logout" && res.ok)) {
-      d = null;
+      clearView();
       page = "Overview";
       query = status = owner = project = "";
       modal.close();
@@ -79,9 +129,13 @@ async function api(action, b = {}) {
     d = data;
     admin = d.id === "admin";
     modal.close();
+    if (d.pending) return setup();
     render();
+    if (action === "password") notify("Password changed successfully");
   } catch {
     notify("Cannot reach workspace. Check your connection and retry.");
+  } finally {
+    busy = false;
   }
 }
 function login() {
@@ -181,7 +235,7 @@ function render() {
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
   if (page === "Tasks") filter();
 }
 function filter() {
@@ -228,6 +282,11 @@ function show(title, body) {
 document.onsubmit = (e) => {
   e.preventDefault();
   const f = e.target;
+  if (
+    f.dataset.form === "password" &&
+    f.elements.next.value !== f.elements.confirm.value
+  )
+    return notify("New passwords do not match");
   api(f.dataset.form, {
     id: f.dataset.id,
     ...Object.fromEntries(new FormData(f)),
@@ -237,13 +296,19 @@ document.onclick = (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const { action: a, id } = el.dataset;
+  if (a === "logout") return api(a);
+  if (!d?.tasks) return;
   const t = d.tasks.find((x) => x.id === id) || {},
     p = d.projects.find((x) => x.id === id) || {};
   switch (a) {
+    case "password":
+      return show(
+        "Change password",
+        '<form data-form="password">' + passwordFields() + "</form>",
+      );
     case "close":
       return modal.close();
     case "load":
-    case "logout":
       return api(a);
     case "tasks":
     case "projects":
@@ -268,10 +333,10 @@ document.onclick = (e) => {
             input("name", "Display name", d.users[id].name) +
             input(
               "password",
-              "New password (optional)",
+              "Temporary password (optional)",
               "",
               "password",
-              'minlength="14" autocomplete="new-password"',
+              'minlength="15" autocomplete="new-password"',
             ) +
             '<label><input type="checkbox" name="disabled" ' +
             (d.users[id].disabled ? "checked" : "") +

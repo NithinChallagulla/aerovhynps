@@ -29,7 +29,9 @@ async function call(cookie, action, data = {}, code = 200) {
   assert.equal(r.status, code, JSON.stringify(result));
   assert(!JSON.stringify(result).includes('"hash"'));
   rev = result.rev ?? rev;
-  return action === "login" ? r.headers.get("set-cookie") : result;
+  return code === 200 && ["password", "login"].includes(action)
+    ? r.headers.get("set-cookie")
+    : result;
 }
 const passwords = Object.fromEntries(
   fs
@@ -38,7 +40,20 @@ const passwords = Object.fromEntries(
     .split(/\r?\n/)
     .map((l) => l.split(/\s+/)),
 );
-const login = (user) => call("", "login", { user, password: passwords[user] });
+async function login(user) {
+  const password = passwords[user];
+  const token = await call("", "login", { user, password });
+  if (user === "admin") return token;
+  assert.deepEqual(await call(token, "load"), { pending: true });
+  await call(token, "update", { text: "blocked" }, 403);
+  await call(token, "password", { password, next: "short" }, 400);
+  const next = "Unique long test phrase " + user;
+  const updated = await call(token, "password", { password, next });
+  await call(token, "load", {}, 401);
+  await call("", "login", { user, password }, 401);
+  await call(updated, "password", { password: next, next }, 400);
+  return updated;
+}
 await call("", "load", {}, 401);
 const a = await login("admin"),
   i = await login("taran"),
@@ -66,7 +81,8 @@ const view = await call(v, "load");
 assert.equal(view.users.vijay.name, "Vasadi Vijay Kumar Dass");
 assert.deepEqual(view.tasks, []);
 assert.deepEqual(view.projects, []);
-for (const [user,key] of Object.entries(existing)) assert.equal(db.data.files[user],key);
+for (const [user, key] of Object.entries(existing))
+  assert.equal(db.data.files[user], key);
 assert.equal(files.size, 5);
 assert.equal(files.get(db.data.files.taran).tasks.length, 1);
 assert.equal(files.get(db.data.files.pranav).tasks.length, 0);
@@ -113,6 +129,27 @@ for (const owner of ["rithesh", "taran"]) {
 }
 await call(a, "person", { user: "taran", name: "One", disabled: true });
 await call(i, "load", {}, 401);
+await call(a, "person", { user: ["admin"], name: "Bypass" }, 403);
+await call(a, "person", {
+  user: "vijay",
+  name: "Vijay",
+  password: "Testing temporary password",
+});
+await call(v, "load", {}, 401);
+const tmp = await call("", "login", {
+  user: "vijay",
+  password: "Testing temporary password",
+});
+assert.deepEqual(await call(tmp, "load"), { pending: true });
+await call(tmp, "logout");
+for (let n = 0; n < 5; n++)
+  await call("", "login", { user: "vijay", password: "wrong" }, 401);
+await call(
+  "",
+  "login",
+  { user: "vijay", password: "Testing temporary password" },
+  429,
+);
 await call(a, "logout");
 await call(a, "load", {}, 401);
 

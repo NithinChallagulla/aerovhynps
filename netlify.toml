@@ -6,6 +6,10 @@ node_bundler="esbuild"
 [[headers]]
 for="/*"
 [headers.values]
+X-Content-Type-Options="nosniff"
+Strict-Transport-Security="max-age=31536000"
+Cache-Control="no-store"
+Permissions-Policy="camera=(), microphone=(), geolocation=()"
 X-Frame-Options="DENY"
 Referrer-Policy="no-referrer"
-Content-Security-Policy="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+Content-Security-Policy="default-src 'self'; form-action 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
