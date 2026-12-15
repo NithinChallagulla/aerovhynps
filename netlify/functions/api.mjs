@@ -84,7 +84,7 @@ export async function handle(req, store) {
     const raw = await req.text();
     check(raw.length < 20000, "Request too large", 400);
     const b = JSON.parse(raw),
-      a = b.action;
+      a = b.action==="session"?"load":b.action;
     const record = await store.getWithMetadata("workspace.json", {
       type: "json",
     });
@@ -122,6 +122,7 @@ export async function handle(req, store) {
       (k) =>
         token && users[k].auth === hash(token) && users[k].expiry > Date.now(),
     );
+    if(b.action==="session" && (!id||users[id].disabled))return reply({signedOut:true});
     const setCookie = (v, age) =>
       (cookie =
         "__Host-av=" +

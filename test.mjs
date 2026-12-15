@@ -46,7 +46,7 @@ const passwords = Object.fromEntries(
 async function login(user) {
   const password = passwords[user];
   const token = await call("", "login", { user, password });
-  if (user === "admin") return token;
+  if(user==="admin"){assert.equal((await call(token,"session")).id,"admin");return token;}
   assert.deepEqual(await call(token, "load"), { pending: true });
   await call(token, "update", { text: "blocked" }, 403);
   await call(token, "password", { password, next: "short" }, 400);
@@ -57,6 +57,7 @@ async function login(user) {
   await call(updated, "password", { password: next, next }, 400);
   return updated;
 }
+assert.deepEqual(await call("","session"),{signedOut:true});
 await call("", "load", {}, 401);
 const a = await login("admin"),
   i = await login("taran"),

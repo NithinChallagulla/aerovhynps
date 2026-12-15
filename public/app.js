@@ -116,13 +116,14 @@ async function api(action, b = {}) {
     const data = await res.json();
     if (res.ok && ["logout", "password", "login"].includes(action))
       tabs.postMessage("changed");
-    if (res.status === 401 || (action === "logout" && res.ok)) {
+    if(action==="login" && !res.ok){const f=$('form[data-form="login"]'); f.elements.password.value="";f.elements.password.focus();$("#loginError").textContent=data.error;return;}
+    if (data.signedOut || res.status === 401 || (action === "logout" && res.ok)) {
       clearView();
       page = "Overview";
       query = status = owner = project = "";
       modal.close();
       login();
-      if (action === "login") notify(data.error);
+
       return;
     }
     if (!res.ok) return notify(data.error);
@@ -139,7 +140,7 @@ async function api(action, b = {}) {
   }
 }
 function login() {
-  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Your workspace.</h1><p>Plan your day. Track projects. Share progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password")}<button class="primary">Sign in &nbsp; →</button></form></main>`;
+  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Your workspace.</h1><p>Plan your day. Track projects. Share progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password",'required autocomplete="current-password"')}<div id="loginError" role="alert"></div><button class="primary">Sign in &nbsp; →</button></form></main>`;
 }
 const empty = (s) => '<p class="empty">' + s + "</p>";
 const post = (u, remove = false) =>
@@ -424,7 +425,7 @@ document.onclick = (e) => {
   }
 };
 let deadline = "";
-api("load");
+api("session");
 function ring(n, total) {
   const pct = total ? (100 * n) / total : 0;
   return `<svg class="ring" viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="20" opacity=".13"/><circle cx="25" cy="25" r="20" pathLength="100" stroke-dasharray="${pct} 100"/></svg>`;

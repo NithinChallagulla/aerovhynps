@@ -644,3 +644,4 @@ aside nav button:hover {
     transition: none !important;
   }
 }
+#loginError:empty{display:none} #loginError{color:#a41c38;font-weight:600}
