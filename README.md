@@ -1,11 +1,11 @@
-# Aerovhynps
+# Aerovhyn
 
 A private workspace for one administrator and four interns.
 
 ## Deploy
 
 1. Import this GitHub repository into Netlify and select main. Use the repository root, leave the build command blank and publish public. The function directory and bundler are configured in netlify.toml. No external database or environment variables are required.
-2. Open the deployed HTTPS site. Select admin and use the separately supplied password. Keep the credentials file private and give each intern only their own login.
+2. Open the deployed HTTPS site. Type admin and use the separately supplied password. Keep the credentials file private and give each intern only their own login.
 3. Open Team to change display names or reset intern passwords. Create a project and assign a task. Verify in a separate browser profile that the assigned intern sees it and another intern does not. Refresh after changes by others.
 4. Interns can post comments and delivery links and move work to In review. Admin marks tasks Done or returns them for changes. Updates and project descriptions are team-wide. Reassignment transfers the task's discussion to the new owner.
 

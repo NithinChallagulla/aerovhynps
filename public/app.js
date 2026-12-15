@@ -31,7 +31,7 @@ const input = (name, title, value = "", type = "text", extra = "required") =>
   `<label>${title}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const area = (name, title, value = "") =>
   `<label>${title}<textarea maxlength="3000" name="${name}">${esc(value)}</textarea></label>`;
-const brand = "<strong><i>◢</i> Aerovhynps</strong>";
+const brand = "<strong><i>◢</i> Aerovhyn</strong>";
 const date = (v) =>
   new Date(v).toLocaleString("en", {
     month: "short",
@@ -39,7 +39,7 @@ const date = (v) =>
     hour: "numeric",
     minute: "2-digit",
   });
-const name = (k) => esc(d.users[k].name);
+const name = (k) => esc(d.users[k]?.name ?? "Former intern");
 const interns = () =>
   Object.entries(d.users)
     .filter(([k]) => k !== "admin")
@@ -85,7 +85,7 @@ async function api(action, b = {}) {
   }
 }
 function login() {
-  app.innerHTML = `<main class="login"><section>${brand}<div><small>INTERNSHIP PROGRAM</small><h1>Room to grow.</h1><p>One place for projects, feedback and daily progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${select("user", "Account", pairs(["intern1", "intern2", "intern3", "intern4", "admin"]))}${input("password", "Password", "", "password")}<button class="primary">Sign in &nbsp; →</button></form></main>`;
+  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Room to grow.</h1><p>One place for projects, feedback and daily progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password")}<button class="primary">Sign in &nbsp; →</button></form></main>`;
 }
 const empty = (s) => '<p class="empty">' + s + "</p>";
 const post = (u, remove = false) =>

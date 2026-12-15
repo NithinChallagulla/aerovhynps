@@ -38,6 +38,11 @@ export async function handle(req, store) {
       history: [],
       rev: 0,
     };
+    // Retain historical author IDs and leave legacy tasks for admin reassignment.
+    if (Object.keys(d.users).some(key => /^intern[1-4]$/.test(key))) {
+      d.users = { ...structuredClone(initial), admin: d.users.admin };
+      d.rev++;
+    }
     const users = d.users,
       token = req.headers.get("cookie")?.match(/(?:^|; *)av=([a-f0-9]+)/)?.[1];
     let id = Object.keys(users).find(
@@ -53,11 +58,11 @@ export async function handle(req, store) {
         "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" +
         age);
     if (a === "login") {
-      id = String(b.user);
+      id = String(b.user).trim().toLowerCase();
       check(
         Object.hasOwn(users, id) &&
           !users[id].disabled &&
-          scryptSync(String(b.password), id, 32).toString("hex") ===
+          scryptSync(String(b.password), users[id].salt ?? id, 32).toString("hex") ===
             users[id].hash,
         "Incorrect credentials or inactive account",
         401,
@@ -108,7 +113,7 @@ export async function handle(req, store) {
           if (u.disabled) delete u.session;
           if (b.password) {
             check(b.password.length >= 14, "Use at least 14 characters", 400);
-            u.hash = scryptSync(b.password, b.user, 32).toString("hex");
+            u.hash = scryptSync(b.password, u.salt ?? b.user, 32).toString("hex");
             delete u.session;
           }
           label = "Updated " + b.user;

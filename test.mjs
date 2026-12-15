@@ -37,15 +37,15 @@ const passwords = Object.fromEntries(
 const login = (user) => call("", "login", { user, password: passwords[user] });
 await call("", "load", {}, 401);
 const a = await login("admin"),
-  i = await login("intern1"),
-  j = await login("intern2");
-await login("intern3");
-await login("intern4");
+  i = await login("taran"),
+  j = await login("mithilesh");
+await login("pranav");
+await login("rithesh");
 const project = (await call(a, "project", { title: "Launch" })).projects[0].id;
 const id = (
   await call(a, "task", {
     project,
-    owner: "intern1",
+    owner: "taran",
     priority: "High",
     title: "Draft",
     due: "2030-01-01",
@@ -60,8 +60,15 @@ await call(i, "stage", { id, stage: "In review" });
 await call(a, "stage", { id, stage: "Done", rev: 0 }, 409);
 await call(a, "stage", { id, stage: "Done" });
 assert.equal((await call(i, "load")).tasks[0].stage, "Done");
-await call(a, "person", { user: "intern1", name: "One", disabled: true });
+await call(a, "person", { user: "taran", name: "One", disabled: true });
 await call(i, "load", {}, 401);
 await call(a, "logout");
 await call(a, "load", {}, 401);
+
+db.data.users = {admin: db.data.users.admin, intern1: {name:"Legacy"}};
+await call("", "login", {user:"intern1",password:"invalid"},401);
+await login("taran");
+assert(!db.data.users.intern1);
+assert.equal(db.data.tasks.length,1);
+
 console.log("All checks passed");
