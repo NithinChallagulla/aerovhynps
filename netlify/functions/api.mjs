@@ -205,7 +205,28 @@ export async function handle(req, store) {
     if (!["load", "login", "logout", "password"].includes(a)) {
       check(b.rev === d.rev, "Workspace changed. Refresh and try again.", 409);
       const t = d.tasks.find((x) => x.id === b.id);
-      if (a === "update") {
+      if (a === "launchReset") {
+        check(
+          admin &&
+            !d.launchBackup &&
+            b.confirm === "clear-five-intern-workspace" &&
+            members.length === 5,
+        );
+        const key = "private-backups/launch-" + randomUUID() + ".json";
+        const { projects, tasks, updates, history, rev } = d;
+        const saved = await store.setJSON(
+          key,
+          { projects, tasks, updates, history, rev, now },
+          { onlyIfNew: true },
+        );
+        check(saved.modified, "Backup failed", 503);
+        d.launchBackup = key;
+        d.tasks = [];
+        d.projects = [];
+        d.updates = [];
+        d.history = [];
+        for (const member of members) delete users[member].auth;
+      } else if (a === "update") {
         d.updates.unshift({ ...entry, text: field("text", 3000) });
         label = admin ? "Posted an announcement" : "Shared a check-in";
       } else if (a === "remove" && b.kind === "updates") {
@@ -302,7 +323,7 @@ export async function handle(req, store) {
           d[b.kind] = d[b.kind].filter((x) => x !== item);
         } else check(false);
       }
-      d.history.unshift({ ...entry, text: label });
+      if (label) d.history.unshift({ ...entry, text: label });
       d.history.length = Math.min(300, d.history.length);
       d.rev++;
     }

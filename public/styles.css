@@ -377,3 +377,270 @@ output {
     font-size: 28px;
   }
 }
+body {
+  background: #f4f5fb;
+}
+aside {
+  background: linear-gradient(165deg, #101634, #1c2350);
+  overflow: auto;
+}
+aside strong,
+.login strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  letter-spacing: -0.5px;
+}
+aside i,
+.login i {
+  font-size: 0;
+  display: inline-block;
+  width: 32px;
+  height: 30px;
+  background: #ccfa91;
+  clip-path: polygon(
+    0 98%,
+    47% 0,
+    61% 29%,
+    27% 98%,
+    39% 98%,
+    67% 42%,
+    96% 98%,
+    72% 98%,
+    66% 82%,
+    58% 98%
+  );
+}
+.login section,
+.scene {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  background: #111735;
+  border: 0;
+}
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.login section {
+  gap: 14vh;
+}
+.login section h1 {
+  font-size: clamp(32px, 4vw, 72px);
+  line-height: 1.04;
+  max-width: 8em;
+  letter-spacing: -0.05em;
+}
+.login form {
+  gap: 21px;
+}
+.login input,
+.login button {
+  padding: 14px;
+  border-radius: 12px;
+}
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible {
+  outline: 3px solid #8974ff88;
+  outline-offset: 2px;
+}
+.login section p,
+.scene p {
+  color: #f3f3ff;
+  text-shadow: 0 1px 4px #121835;
+}
+.scene {
+  padding: 28px 32px;
+  margin-bottom: 20px;
+}
+.scene small {
+  color: #dbfdad;
+  letter-spacing: 2px;
+  font-weight: bold;
+  font-size: 11px;
+}
+.scene h2 {
+  font-size: clamp(23px, 2.2vw, 36px);
+  letter-spacing: -0.04em;
+  margin: 6px 0;
+}
+.scene button {
+  margin-top: 8px;
+  background: #d3ffa1;
+  border: none;
+  color: #18213a;
+}
+.stats,
+.pulse {
+  margin-bottom: 20px;
+}
+.stat {
+  position: relative;
+  padding: 18px 20px;
+}
+.stat h1 {
+  margin: 0;
+}
+.ring {
+  width: clamp(38px, 4vw, 63px);
+  position: absolute;
+  right: 9%;
+  bottom: 13%;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+}
+.stat,
+.day,
+.primary,
+.scene button,
+.grid section {
+  transition:
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+.stat:hover,
+.day:hover,
+.primary:hover,
+.scene button:hover,
+.grid section:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 26px #10143215;
+}
+.pulse {
+  display: flex;
+  gap: 18px;
+}
+.pulse section {
+  flex: 1;
+}
+.pulse section:first-child {
+  flex: 1.4;
+}
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin-top: 16px;
+}
+.day {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  background: #f4f5fb;
+  padding: 14px 0;
+  border: 0;
+}
+.day b {
+  font-size: 20px;
+}
+.day em {
+  border-radius: 50%;
+  background: white;
+  color: #504ac8;
+  width: 25px;
+  height: 25px;
+  line-height: 25px;
+  font-weight: 700;
+}
+.today {
+  background: #5044ce;
+  color: white;
+}
+.today small {
+  color: inherit;
+}
+.person {
+  display: grid;
+  grid-template-columns: 80px 1fr 50px;
+  width: 100%;
+  text-align: left;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 4px 0;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+.person small {
+  text-align: right;
+}
+.person progress {
+  margin: 0;
+  height: 9px;
+}
+main:not(.login) {
+  padding: clamp(18px, 3vw, 54px);
+}
+section {
+  box-shadow: 0 4px 15px #27376505;
+}
+aside nav button:hover {
+  background: #ffffff1a;
+  color: white;
+}
+@media (max-width: 1200px) {
+  .pulse {
+    flex-direction: column;
+  }
+  .stat {
+    padding: 14px;
+  }
+  .ring {
+    width: 34px;
+  }
+}
+@media (max-width: 760px) {
+  .login section {
+    gap: 24px;
+  }
+  .login section h1 {
+    max-width: 6em;
+  }
+  .login form {
+    width: 86%;
+  }
+  .scene {
+    padding: 20px;
+  }
+  .scene div {
+    max-width: 65%;
+  }
+  .days {
+    gap: 3px;
+  }
+  .day small {
+    font-size: 11px;
+  }
+  .day b {
+    font-size: 16px;
+  }
+  .day {
+    gap: 6px;
+  }
+  .stats {
+    gap: 10px;
+  }
+  aside {
+    overflow: visible;
+  }
+  aside strong {
+    padding: 4px 0 12px;
+  }
+  .login form h1 {
+    font-size: 30px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

@@ -10,7 +10,10 @@ const store = {
   delete: async (key) => files.delete(key),
   getWithMetadata: async () => structuredClone(db),
   setJSON: async (key, data, opts) => {
-    if (key !== "workspace.json") return files.set(key, structuredClone(data));
+    if (key !== "workspace.json") {
+      files.set(key, structuredClone(data));
+      return { modified: true };
+    }
     assert(db ? opts.onlyIfMatch === db.etag : opts.onlyIfNew);
     db = { data: structuredClone(data), etag: String(++version) };
     return { modified: true };
@@ -150,10 +153,18 @@ await call(
   { user: "vijay", password: "Testing temporary password" },
   429,
 );
+const reset = { confirm: "clear-five-intern-workspace" };
+await call(j, "launchReset", reset, 403);
+const clean = await call(a, "launchReset", reset);
+for (const k of ["tasks", "projects", "history", "updates"])
+  assert.deepEqual(clean[k], []);
+assert.equal(files.get(db.data.launchBackup).tasks.length, 1);
+await call(a, "launchReset", reset, 403);
+await call(j, "load", {}, 401);
 await call(a, "logout");
 await call(a, "load", {}, 401);
 
-db.data.tasks = files.get(db.data.files.taran).tasks;
+db.data.tasks = files.get(db.data.launchBackup).tasks;
 delete db.data.files;
 db.data.users = { admin: db.data.users.admin, intern1: { name: "Legacy" } };
 await call("", "login", { user: "intern1", password: "invalid" }, 401);

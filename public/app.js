@@ -64,7 +64,7 @@ function clearView() {
   d = null;
   admin = false;
   page = "Overview";
-  query = status = owner = project = "";
+  deadline = query = status = owner = project = "";
   modal.close();
   if ($("dialog output")) document.body.append($("dialog output"));
   modal.replaceChildren();
@@ -139,7 +139,7 @@ async function api(action, b = {}) {
   }
 }
 function login() {
-  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Room to grow.</h1><p>One place for projects, feedback and daily progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password")}<button class="primary">Sign in &nbsp; →</button></form></main>`;
+  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Your workspace.</h1><p>Plan your day. Track projects. Share progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password")}<button class="primary">Sign in &nbsp; →</button></form></main>`;
 }
 const empty = (s) => '<p class="empty">' + s + "</p>";
 const post = (u, remove = false) =>
@@ -173,17 +173,24 @@ function render() {
     done = tasks.filter((t) => t.stage === "Done").length;
   let body = "";
   if (page === "Overview") {
-    body = `<div class="stats">${[
-      ["Open tasks", tasks.length - done],
-      ["In review", tasks.filter((t) => t.stage === "In review").length],
-      ["Overdue", tasks.filter(late).length],
-      ["Completed", done],
-    ]
-      .map(([s, n], i) =>
-        btn("metric", s + "<h1>" + n + "</h1>", "stat c" + i, i),
-      )
-      .join("")}</div>
- <div class="split"><section><header><h2>Up next</h2>${btn("Tasks", "View all →", "quiet")}</header>${
+    body =
+      panorama(tasks, done) +
+      `<div class="stats">${[
+        ["Open tasks", tasks.length - done],
+        ["In review", tasks.filter((t) => t.stage === "In review").length],
+        ["Overdue", tasks.filter(late).length],
+        ["Completed", done],
+      ]
+        .map(([s, n], i) =>
+          btn(
+            "metric",
+            s + "<h1>" + n + "</h1>" + ring(n, tasks.length),
+            "stat c" + i,
+            i,
+          ),
+        )
+        .join("")}</div>
+ ${pulse(tasks)}<div class="split"><section><header><h2>Up next</h2>${btn("Tasks", "View all →", "quiet")}</header>${
    sorted()
      .filter((t) => t.stage !== "Done")
      .slice(0, 6)
@@ -198,7 +205,7 @@ function render() {
  }</section></div>`;
   }
   if (page === "Tasks")
-    body = `<section><div class="filters"><input placeholder="Search tasks" aria-label="Search tasks" value="${esc(query)}">${select("status", "", [["", "All statuses"], ...pairs([...stages, "Overdue", "Open"])], status)}${admin ? select("owner", "", [["", "Everyone"], ...interns()], owner) : ""}${select("project", "", [["", "All projects"], ...projects()], project)}</div><div id="rows"></div></section>`;
+    body = `<section>${deadline ? btn("Tasks", "Due " + deadline + " ×", "quiet") : ""}<div class="filters"><input placeholder="Search tasks" aria-label="Search tasks" value="${esc(query)}">${select("status", "", [["", "All statuses"], ...pairs([...stages, "Overdue", "Open"])], status)}${admin ? select("owner", "", [["", "Everyone"], ...interns()], owner) : ""}${select("project", "", [["", "All projects"], ...projects()], project)}</div><div id="rows"></div></section>`;
   if (page === "Projects")
     body =
       '<div class="grid">' +
@@ -223,10 +230,11 @@ function render() {
   if (page === "Updates" || page === "Activity")
     body =
       "<section>" +
-        (page === "Updates" ? d.updates : d.history)
-          .map((u) => post(u, page === "Updates"))
-          .join("") +
-        "</section>" || "";
+      ((page === "Updates" ? d.updates : d.history)
+        .map((u) => post(u, page === "Updates"))
+        .join("") ||
+        empty(page === "Updates" ? "No updates yet." : "No activity yet.")) +
+      "</section>";
   const add =
     page === "Updates"
       ? btn("update", admin ? "+ Announcement" : "+ Check-in", "primary")
@@ -243,6 +251,7 @@ function filter() {
     sorted()
       .filter(
         (t) =>
+          (!deadline || t.due === deadline) &&
           (!owner || t.owner === owner) &&
           (!project || t.project === project) &&
           (!status ||
@@ -393,8 +402,16 @@ document.onclick = (e) => {
       );
     }
     default:
-      query = owner = status = project = "";
+      deadline = query = owner = status = project = "";
       page = a;
+      if (a === "member") {
+        owner = id;
+        page = "Tasks";
+      }
+      if (a === "due") {
+        page = "Tasks";
+        deadline = id;
+      }
       if (a === "view") {
         page = "Tasks";
         project = id;
@@ -406,4 +423,207 @@ document.onclick = (e) => {
       render();
   }
 };
+let deadline = "";
 api("load");
+function ring(n, total) {
+  const pct = total ? (100 * n) / total : 0;
+  return `<svg class="ring" viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="20" opacity=".13"/><circle cx="25" cy="25" r="20" pathLength="100" stroke-dasharray="${pct} 100"/></svg>`;
+}
+function panorama(tasks, done) {
+  return `<section class="scene"><div><small>${admin ? "TEAM" : "PERSONAL"} PROGRESS</small><h2>${tasks.length ? Math.round((100 * done) / tasks.length) + "% complete" : admin ? "Ready for your first project?" : "Welcome, " + esc(d.id[0].toUpperCase() + d.id.slice(1))}</h2><p>${done} of ${tasks.length} tasks completed · ${d.projects.length} projects</p>${admin ? btn("project", "+ New project") : btn("update", "+ Daily check-in")}</div></section>`;
+}
+function pulse(tasks) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date();
+    day.setDate(day.getDate() + i);
+    const key = [
+      day.getFullYear(),
+      String(day.getMonth() + 1).padStart(2, "0"),
+      String(day.getDate()).padStart(2, "0"),
+    ].join("-");
+    return btn(
+      "due",
+      "<small>" +
+        day.toLocaleDateString("en", { weekday: "short" }) +
+        "</small><b>" +
+        day.getDate() +
+        "</b><em>" +
+        tasks.filter((t) => t.due === key).length +
+        "</em>",
+      i ? "day" : "day today",
+      key,
+    );
+  }).join("");
+  const people = interns()
+    .map(([k, v]) => {
+      const list = tasks.filter((t) => t.owner === k);
+      return btn(
+        "member",
+        "<b>" +
+          esc(k) +
+          '</b><progress max="' +
+          Math.max(1, list.length) +
+          '" value="' +
+          list.filter((t) => t.stage === "Done").length +
+          '"></progress><small>' +
+          list.filter((t) => t.stage === "Done").length +
+          " / " +
+          list.length +
+          "</small>",
+        "person",
+        k,
+      );
+    })
+    .join("");
+  return (
+    '<div class="pulse"><section><header><h2>Deadlines</h2><small>Next 7 days · task count</small></header><div class="days">' +
+    days +
+    "</div></section>" +
+    (admin
+      ? "<section><header><h2>Team progress</h2><small>Done / total</small></header>" +
+        people +
+        "</section>"
+      : "") +
+    "</div>"
+  );
+}
+// Draw the landscape only while its canvas is visible.
+function landscape(host) {
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  host.prepend(canvas);
+  const ctx = canvas.getContext("2d"),
+    reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let x = 0,
+    y = 0,
+    px = 0,
+    py = 0,
+    last = -100,
+    visible = true;
+  host.onpointermove = (e) => {
+    const b = host.getBoundingClientRect();
+    x = (e.clientX - b.left) / b.width - 0.5;
+    y = (e.clientY - b.top) / b.height - 0.5;
+  };
+  host.onpointerleave = () => (x = y = 0);
+  const watch = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+  watch.observe(host);
+  function frame(ms) {
+    if (!canvas.isConnected) {
+      watch.disconnect();
+      return;
+    }
+    requestAnimationFrame(frame);
+    if (!visible || ms - last < 40) return;
+    const w = host.clientWidth,
+      h = host.clientHeight,
+      r = Math.min(2, devicePixelRatio);
+    if (!w || !h) return;
+    const resized =
+      canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r);
+    if (!resized && reduce.matches && last > 0) return;
+    last = ms;
+    if (resized) {
+      canvas.width = Math.round(w * r);
+      canvas.height = Math.round(h * r);
+    }
+    const t = reduce.matches ? 0 : ms / 1000;
+    px += (x - px) * 0.08;
+    py += (y - py) * 0.08;
+    ctx.setTransform(r, 0, 0, r, 0, 0);
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    ["#0c1231", "#293486", "#8567e6", "#ffab92"].forEach((c, i) =>
+      grad.addColorStop(i / 3, c),
+    );
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 1; i < 115; i++) {
+      ctx.fillStyle =
+        "rgba(255,255,255," + (0.5 + 0.35 * Math.sin(i + t)) + ")";
+      ctx.fillRect(
+        ((i * 193.67) % w) + px * 6,
+        (i * i * 13.3) % (h * 0.72),
+        1.45,
+        1.45,
+      );
+    }
+    const cx = w * 0.78 + px * 22,
+      cy = h * 0.56 + py * 17,
+      R = Math.min(w * 0.15, h * 0.27);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffedb6";
+    ctx.shadowBlur = 45;
+    ctx.shadowColor = "#ffc692";
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    for (let i = 1; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(
+        cx,
+        cy,
+        R * (1.2 + i * 0.48),
+        R * (0.28 + i * 0.12),
+        -0.41,
+        0,
+        Math.PI * 2,
+      );
+      ctx.strokeStyle = "#ffffff59";
+      ctx.stroke();
+      const a = t * 0.26 + i * 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.41);
+      ctx.beginPath();
+      ctx.arc(
+        R * (1.2 + i * 0.48) * Math.cos(a),
+        R * (0.28 + i * 0.12) * Math.sin(a),
+        3,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fillStyle = "#e4ff9c";
+      ctx.fill();
+      ctx.restore();
+    }
+    for (let j = 0; j < 6; j++) {
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let u = 0; u <= w + 3; u += 3) {
+        const z = (u / w) * 9 + j * 5 + t * 0.028 * (j + 1) + px * 0.12 * j;
+        const v =
+          h *
+            (0.68 +
+              j * 0.059 +
+              0.084 * Math.sin(z) +
+              0.031 * Math.cos(3 * z) +
+              0.014 * Math.sin(7 * z)) +
+          py * j * 3;
+        ctx.lineTo(u, v);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fillStyle = [
+        "#7363c8",
+        "#5148ac",
+        "#393790",
+        "#25276c",
+        "#191e50",
+        "#101532",
+      ][j];
+      ctx.fill();
+      ctx.strokeStyle = "#c2bdff50";
+      ctx.stroke();
+    }
+    const shade = ctx.createLinearGradient(0, 0, w, 0);
+    shade.addColorStop(0, "#0a1335eb");
+    shade.addColorStop(0.65, "#10133a00");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, w, h);
+  }
+  requestAnimationFrame(frame);
+}
+new MutationObserver(() => {
+  const host = $(".scene, .login section");
+  if (host && !host.querySelector("canvas")) landscape(host);
+}).observe(app, { childList: true });
