@@ -31,7 +31,7 @@ const input = (name, title, value = "", type = "text", extra = "required") =>
   `<label>${title}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const area = (name, title, value = "") =>
   `<label>${title}<textarea maxlength="3000" name="${name}">${esc(value)}</textarea></label>`;
-const brand = '<div class="brand"><img src="/aerovhyn.png" alt="Aerovhyn" width="639" height="549"></div>';
+const brand = '<div class="brand"><img src="/aerovhyn.png" alt="Aerovhyn" width="1600" height="976"></div>';
 const date = (v) =>
   new Date(v).toLocaleString("en", {
     month: "short",
@@ -628,3 +628,4 @@ new MutationObserver(() => {
   const host = $(".scene, .login section");
   if (host && !host.querySelector("canvas")) landscape(host);
 }).observe(app, { childList: true });
+

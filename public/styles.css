@@ -618,11 +618,12 @@ aside nav button:hover {
 }
 #loginError:empty{display:none} #loginError{color:#a41c38;font-weight:600}
 
-.brand{width:158px;aspect-ratio:1.59;overflow:hidden;border-radius:14px;flex:none;background:#f1eee9}
-.brand img{display:block;width:100%;height:auto;transform:translateY(-6%)}
+.brand{width:158px;flex:none;background:transparent}
+.brand img{display:block;width:100%;height:auto;} aside .brand img,.login .brand img{filter:brightness(0) invert(1)}
 .loading{margin:35vh auto}
 aside .brand{margin:0 auto}
 aside small{margin-top:24px}
 .login .brand{width:clamp(146px,14vw,209px)}
 .login section{gap:clamp(32px,9vh,106px)}
 @media(max-width:760px){aside .brand,.login .brand{width:108px;margin:0 0 10px}.login section{gap:10px}footer{top:21px}}
+
