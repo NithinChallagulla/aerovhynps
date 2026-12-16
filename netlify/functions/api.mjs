@@ -66,8 +66,12 @@ const stages = ["To do", "In progress", "Blocked", "In review", "Done"];
 const check = (ok, error = "Access denied", status = 403) => {
   if (!ok) throw { error, status };
 };
-export default (req) =>
-  handle(req, getStore({ name: "workspace", consistency: "strong" }));
+import {driveStore} from "../drive.mjs";
+export default async req=>{
+ const legacy=getStore({name:"workspace",consistency:"strong"});
+ const old=await legacy.get("workspace.json",{type:"json"});
+ return handle(req,old?.migrated?driveStore():legacy);
+};
 export async function handle(req, store) {
   let cookie;
   const reply = (data, status = 200) =>

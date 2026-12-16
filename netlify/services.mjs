@@ -1,3 +1,4 @@
+import {send} from "./drive.mjs";
 import * as webpush from "web-push";
 import {
   createHash,
@@ -19,41 +20,8 @@ const types = {
   "application/pdf": "pdf",
 };
 
-async function drive(store, op, id, bytes) {
-  const endpoint =
-    process.env.AEROVHYN_DRIVE_URL ||
-    "https://script.google.com/macros/s/AKfycbzkb0iK1Z77hNCVALa30wM1MYRiItOSOD6m-C_ta70pn7u-kcZ0yCvHiLbG0v2GMNdk/exec";
-  if (!endpoint)
-    throw {
-      status: 424,
-      error:
-        "Google Drive authorization pending. You can still send text updates.",
-    };
-  const payload = JSON.stringify({ op, id, data: bytes?.toString("base64") });
-  const ticket = randomBytes(32).toString("hex"),
-    key = "permits/" + ticket;
-  const digest = createHash("sha256").update(payload).digest("base64");
-  const grant = await store.setJSON(
-    key,
-    { digest, until: Date.now() + 45000 },
-    { onlyIfNew: true },
-  );
-  if (!grant.modified) throw Error("Ticket error");
-  try {
-    const r = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ticket, payload }),
-      signal: AbortSignal.timeout(18000),
-    });
-    const result = await r.json();
-    if (!r.ok || !result.ok) throw Error("Drive unavailable");
-    return result;
-  } catch {
-    throw { status: 424, error: "Google Drive unavailable. Please retry." };
-  } finally {
-    await store.delete(key).catch(() => {});
-  }
+async function drive(store,op,id,bytes){
+ return send(op,{id,data:bytes?.toString("base64")});
 }
 export async function saveMedia(store, id, file) {
   if (!Object.hasOwn(types, file.type) || typeof file.data !== "string")
