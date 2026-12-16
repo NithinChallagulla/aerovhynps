@@ -1,3 +1,4 @@
+import { stagePart, assemble, cleanup, cleanupTickets } from "../parts.mjs";
 import {
   saveMedia,
   readMedia,
@@ -95,7 +96,11 @@ export async function handle(req, store) {
     check(raw.length < 4250000, "Request too large", 400);
     const b = JSON.parse(raw),
       a = b.action === "session" ? "load" : b.action;
-    check(raw.length < 20000 || a === "update", "Request too large", 400);
+    check(
+      raw.length < 20000 || ["update", "uploadPart"].includes(a),
+      "Request too large",
+      400,
+    );
     if (
       b.action === "session" &&
       !req.headers.get("cookie")?.includes("__Host-av=")
@@ -128,6 +133,13 @@ export async function handle(req, store) {
         user.pending = key !== "admin";
         delete user.hash;
         delete user.session;
+      }
+    }
+    for (const key of ["nithin", "venkat", "harshini"]) {
+      if (!d.users[key]) {
+        const { hash: verifier, ...seed } = initial[key];
+        d.users[key] = { ...seed, verifier, pending: true };
+        d.rev++;
       }
     }
     const users = d.users,
@@ -180,15 +192,21 @@ export async function handle(req, store) {
         check(false, invalid, a === "login" ? 401 : 400);
       }
       delete u.failures;
-      if (a === "password") replacePassword(u, b.next, false, id === "admin");
+      if (a === "password")
+        replacePassword(u, b.next, false, id === "admin" || u.role === "admin");
       issue();
     }
     check(id && !users[id].disabled, "Please sign in", 401);
     if (users[id].pending) {
-      if (a === "load") return reply({ pending: true });
+      if (a === "load")
+        return reply({
+          pending: true,
+          id,
+          isAdmin: id === "admin" || users[id].role === "admin",
+        });
       check(["login", "logout"].includes(a), "Change your password first.");
     }
-    const admin = id === "admin",
+    const admin = id === "admin" || users[id].role === "admin",
       now = new Date().toISOString();
     const field = (key, max = 200, optional = false) => {
       let v = String(b[key] ?? "").trim();
@@ -203,9 +221,24 @@ export async function handle(req, store) {
       );
     const visible = (u) => !u.to || u.to === id || u.by === id;
 
+    if (a === "uploadPart") return reply(await stagePart(store, id, b.file));
+    if (a === "removePart") {
+      await cleanup(store, id, b.ticket);
+      return reply({ ok: true });
+    }
     if (a === "media") {
       const post = allPosts().find((u) => u.id === b.id && visible(u));
       check(post?.media);
+      if (post.media.parts) {
+        check(
+          Number.isInteger(b.index) &&
+            b.index >= 0 &&
+            b.index < post.media.parts.length,
+          "Invalid segment",
+          416,
+        );
+        return await readMedia(store, post.media.parts[b.index]);
+      }
       return await readMedia(store, post.media);
     }
     if (a === "subscribe" || a === "unsubscribe") {
@@ -234,7 +267,9 @@ export async function handle(req, store) {
       }
       return reply({ key: d.vapid.publicKey });
     }
-    const members = Object.keys(users).filter((k) => k !== "admin");
+    const members = Object.keys(users).filter(
+      (k) => k !== "admin" && users[k].role !== "admin",
+    );
     const previous = {};
     if (d.files) {
       const parts = await Promise.all(
@@ -274,7 +309,11 @@ export async function handle(req, store) {
     if (["task", "project", "remove", "stage", "comment"].includes(a))
       targets.push(...recipients());
     if (!["load", "login", "logout", "password"].includes(a)) {
-      check(b.rev === d.rev, "Workspace changed. Refresh and try again.", 409);
+      check(
+        (a === "update" && b.file?.tickets && !b.id) || b.rev === d.rev,
+        "Workspace changed. Refresh and try again.",
+        409,
+      );
       const t = d.tasks.find((x) => x.id === b.id);
       if (a === "launchReset") {
         check(
@@ -305,7 +344,10 @@ export async function handle(req, store) {
               (Object.hasOwn(users, to) && to !== id && !users[to].disabled)),
         );
         const text = field("text", 3000, !!b.file);
-        if (b.file) createdMedia = await saveMedia(store, entry.id, b.file);
+        if (b.file)
+          createdMedia = b.file.tickets
+            ? assemble(d, id, b.file)
+            : await saveMedia(store, entry.id, b.file);
         (to || createdMedia ? d.privateUpdates : d.updates).unshift({
           ...entry,
           text,
@@ -343,7 +385,8 @@ export async function handle(req, store) {
           check(
             typeof b.user === "string" &&
               Object.hasOwn(users, b.user) &&
-              b.user !== "admin",
+              b.user !== "admin" &&
+              users[b.user].role !== "admin",
           );
           let u = users[b.user];
           u.name = field("name", 50);
@@ -374,6 +417,7 @@ export async function handle(req, store) {
             typeof b.owner === "string" &&
               Object.hasOwn(users, b.owner) &&
               b.owner !== "admin" &&
+              users[b.owner].role !== "admin" &&
               typeof b.project === "string" &&
               (!b.project || d.projects.some((x) => x.id === b.project)),
           );
@@ -474,6 +518,9 @@ export async function handle(req, store) {
     if (users[id].pending) return reply({ pending: true });
     return reply({
       rev: d.rev,
+      cleanup: deletedMedia?.parts
+        ? cleanupTickets(id, deletedMedia)
+        : undefined,
       alerts: !!users[id].push,
       updates: allPosts()
         .filter(visible)
@@ -484,16 +531,18 @@ export async function handle(req, store) {
                 name: media.name,
                 type: media.type,
                 size: media.size,
-                storage: media.drive ? "Drive" : "Private storage",
+                storage: "Drive",
+                multipart: !!media.parts,
               }
             : undefined,
         })),
       projects: admin ? d.projects : assignments(id).projects,
       id,
+      isAdmin: admin,
       users: Object.fromEntries(
         Object.entries(users).map(([k, u]) => [
           k,
-          { name: u.name, disabled: u.disabled },
+          { name: u.name, disabled: u.disabled, role: u.role },
         ]),
       ),
       tasks: d.tasks.filter((t) => admin || t.owner === id),

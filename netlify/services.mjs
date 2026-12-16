@@ -28,7 +28,7 @@ export async function saveMedia(store, id, file) {
     throw { status: 400, error: "Unsupported file format" };
   const bytes = Buffer.from(file.data, "base64");
   if (!bytes.length || bytes.length > 3145728)
-    throw { status: 400, error: "Choose a file up to 3 MB" };
+    throw { status: 400, error: "Invalid upload segment" };
   const key = randomBytes(32),
     iv = randomBytes(12),
     cipher = createCipheriv("aes-256-gcm", key, iv);

@@ -27,5 +27,23 @@
     "name": "Vasadi Vijay Kumar Dass",
     "salt": "853bf0de6b1b522ddf83732d2f59cc5a",
     "hash": "019e1611bc12797bdd4ad391b4e80b83493585b38088b7adf4e80612f5769793"
+  },
+  "nithin": {
+    "name": "Nithin Challagulla — CTO",
+    "salt": "b612c7d28ce789fb448ae50e5ce42cdc",
+    "hash": "093fcc6f79f757a160c1f7b36a1fc6984221c3698be9a082431ee13fedacc54c",
+    "role": "admin"
+  },
+  "venkat": {
+    "name": "Venkat Chowdary Gullapalli — COO",
+    "salt": "e5ae4ef10694bc96659258c7813eae2b",
+    "hash": "6904d5c23c7b74f95f87f20042ff7d6ea58d871d0f188cf1d10f168123d8d665",
+    "role": "admin"
+  },
+  "harshini": {
+    "name": "Harshini Ambati — CEO",
+    "salt": "e959c340c13a8f83eb55eb865567d067",
+    "hash": "0580b45966f1e92749c11ef9835f0bcaaf7877c5ee0fee1c8686b05158e309b4",
+    "role": "admin"
   }
 }

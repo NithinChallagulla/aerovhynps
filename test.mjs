@@ -246,3 +246,11 @@ assert.equal(
   2,
 );
 console.log("Encrypted Drive concurrency checks passed");
+
+const newAdmins = ["nithin", "venkat", "harshini"];
+for (const user of newAdmins) {
+  const seed = JSON.parse(
+    fs.readFileSync(new URL("./netlify/users.json", import.meta.url)),
+  )[user];
+  assert.equal(seed.role, "admin");
+}

@@ -68,12 +68,21 @@ export function commit(records, expected, changed) {
   return send("commit", { expected, data: seal(records), parts });
 }
 // Stage individual assignment edits in memory. A single compare-and-swap publishes the encrypted snapshot.
+let cached,
+  until = 0;
+async function cachedSnapshot() {
+  if (cached && Date.now() < until) return structuredClone(cached);
+  const value = await snapshot();
+  cached = structuredClone(value);
+  until = Date.now() + 2000;
+  return value;
+}
 export function driveStore() {
   let state;
   const changed = new Set();
   return {
     async getWithMetadata(k) {
-      state = await snapshot();
+      state = await cachedSnapshot();
       if (!state.records?.[k]) throw Error("Drive database unavailable");
       return { data: structuredClone(state.records[k]), etag: state.etag };
     },
@@ -88,7 +97,10 @@ export function driveStore() {
       for (const key of Object.keys(state.records))
         if (key.startsWith("assignments/") && !live.has(key))
           delete state.records[key];
-      return commit(state.records, opts.onlyIfMatch, changed);
+      const result = await commit(state.records, opts.onlyIfMatch, changed);
+      cached = undefined;
+      until = 0;
+      return result;
     },
     async delete(k) {
       delete state.records[k];

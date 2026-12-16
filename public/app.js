@@ -43,7 +43,7 @@ const date = (v) =>
 const name = (k) => esc(d.users[k]?.name ?? "Former intern");
 const interns = () =>
   Object.entries(d.users)
-    .filter(([k]) => k !== "admin")
+    .filter(([k, u]) => k !== "admin" && u.role !== "admin")
     .map(([k, u]) => [k, u.name + (u.disabled ? " (inactive)" : "")]);
 const projects = () => d.projects.map((p) => [p.id, p.title]);
 const late = (t) =>
@@ -81,7 +81,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
 function passwordFields() {
-  const isAdmin = d?.id === "admin";
+  const isAdmin = d?.isAdmin === true || d?.id === "admin";
   const attrs = `required minlength="${isAdmin ? 15 : 6}" maxlength="256" autocomplete="new-password"`;
   return (
     input(
@@ -139,8 +139,9 @@ async function api(action, b = {}) {
       return;
     }
     if (!res.ok) return notify(data.error);
+    if (data.cleanup) void removeParts(data.cleanup);
     d = data;
-    admin = d.id === "admin";
+    admin = d.isAdmin || d.id === "admin";
     modal.close();
     if (d.pending) return setup();
     render();
@@ -158,7 +159,7 @@ const empty = (s) => '<p class="empty">' + s + "</p>";
 const installButton = () =>
   standalone() ? "" : btn("install", "Install app", "quiet install");
 const post = (u, remove = false) =>
-  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small>${u.to ? "<small class=direct>Private · to " + name(u.to) + "</small>" : ""}<div class="copy">${esc(u.text)}</div>${u.media ? (/^(image|video)\//.test(u.media.type) ? thumb(u) : btn("media", "↓ " + esc(u.media.name) + " · " + esc(u.media.storage) + " · " + Math.ceil(u.media.size / 1024) + " KB", "file", u.id)) : ""}${(admin || u.by === d.id) && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
+  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small>${u.to ? "<small class=direct>Private · to " + name(u.to) + "</small>" : ""}<div class="copy">${esc(u.text)}</div>${u.media ? (/^(image|video)\//.test(u.media.type) ? thumb(u) : btn("media", "↓ " + esc(u.media.name) + " · " + esc(u.media.storage) + " · " + formatBytes(u.media.size), "file", u.id)) : ""}${(admin || u.by === d.id) && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
 const stage = (t) =>
   `<span class="s${stages.indexOf(t.stage)}">${t.stage}</span>`;
 const pname = (t) =>
@@ -182,7 +183,7 @@ function render() {
     "Overview",
     "Tasks",
     "Projects",
-    "Updates",
+    "Chats",
     ...(admin ? ["Team", "Activity"] : []),
   ];
   const tasks = d.tasks,
@@ -213,7 +214,7 @@ function render() {
      .map(row)
      .join("") ||
    empty(admin ? "Create a task to assign work." : "No open assignments.")
- }</section><section><header><h2>Team updates</h2>${btn("Updates", "All →", "quiet")}</header>${
+ }</section><section><header><h2>Team chats</h2>${btn("Chats", "All →", "quiet")}</header>${
    d.updates
      .slice(0, 3)
      .map((u) => post(u, true))
@@ -243,23 +244,23 @@ function render() {
         )
         .join("") +
       "</div>";
-  if (page === "Updates" || page === "Activity")
+  if (page === "Chats" || page === "Activity")
     body =
       "<section>" +
-      ((page === "Updates" ? d.updates : d.history)
-        .map((u) => post(u, page === "Updates"))
+      ((page === "Chats" ? d.updates : d.history)
+        .map((u) => post(u, page === "Chats"))
         .join("") ||
-        empty(page === "Updates" ? "No updates yet." : "No activity yet.")) +
+        empty(page === "Chats" ? "No chats yet." : "No activity yet.")) +
       "</section>";
   const add =
-    page === "Updates"
-      ? btn("update", "+ New update", "primary")
+    page === "Chats"
+      ? btn("update", "+ New chat message", "primary")
       : admin && page === "Projects"
         ? btn("project", "+ New project", "primary")
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", d.alerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", d.alerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
   if (page === "Tasks") filter();
   document.querySelectorAll(".preview").forEach((el) => observer.observe(el));
 }
@@ -315,7 +316,7 @@ document.onsubmit = async (e) => {
     return notify("New passwords do not match");
   if (f.dataset.form === "update") {
     const file = f.elements.attachment.files[0];
-    if (file?.size > 3145728) return notify("Choose a file up to 3 MB");
+    if (file?.size > 2 * 1024 ** 3) return notify("Choose a file up to 2 GB");
     if (!file && !f.elements.text.value.trim())
       return notify("Add a message or attachment");
     const payload = { text: f.elements.text.value, to: f.elements.to.value };
@@ -323,7 +324,9 @@ document.onsubmit = async (e) => {
     send.disabled = true;
     send.textContent = "Sending…";
     try {
-      if (file) {
+      if (file?.size > PART) {
+        payload.file = await uploadLarge(file, send, f);
+      } else if (file) {
         const data = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -333,8 +336,8 @@ document.onsubmit = async (e) => {
         payload.file = { type: file.type, name: file.name, data };
       }
       await api("update", payload);
-    } catch {
-      notify("Could not read file");
+    } catch (e) {
+      if (modal.open) notify(e.message || "Could not read file");
     } finally {
       send.disabled = false;
       send.textContent = "Send";
@@ -350,6 +353,12 @@ document.onclick = (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const { action: a, id } = el.dataset;
+  if (a === "Chats") {
+    page = "Chats";
+    query = status = owner = project = deadline = "";
+    render();
+    return;
+  }
   if (a === "install") return installApp();
   if (a === "logout") return api(a);
   if (!d?.tasks) return;
@@ -406,7 +415,7 @@ document.onclick = (e) => {
       return enableAlerts();
     case "update":
       return show(
-        "New update",
+        "New chat message",
         form(
           a,
           "",
@@ -417,7 +426,7 @@ document.onclick = (e) => {
               .map(([k, u]) => [k, u.name]),
           ]) +
             area("text", "Message") +
-            '<label>Attach media<input type="file" name="attachment" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/webm,application/pdf"></label><small>One image, video, audio file or PDF up to 3 MB. Choose a person for a private update.</small>',
+            '<label>Attach media<input type="file" name="attachment" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/webm,application/pdf"></label><small>One image, video, audio file or PDF up to 2 GB. Keep this window open during large uploads. Choose a person for a private update.</small>',
           "Send",
         ),
       );
@@ -507,15 +516,21 @@ async function requestData(action, fields = {}) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, ...fields }),
   });
-  if (!r.ok) throw Error((await r.json()).error || "Request failed");
+  if (!r.ok) {
+    const info = await r.json().catch(() => ({}));
+    throw Object.assign(Error(info.error || "Request failed"), {
+      status: r.status,
+    });
+  }
   return action === "media" ? r.blob() : r.json();
 }
 async function downloadMedia(id) {
   try {
     const media = d.updates.find((u) => u.id === id).media;
-    const blob = await requestData("media", { id });
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
+    link.href = media.multipart
+      ? await streamURL(id, media)
+      : URL.createObjectURL(await requestData("media", { id }));
     link.download =
       media.name.replace(/[^a-z0-9_-]/gi, "_") +
       "." +
@@ -569,8 +584,12 @@ async function enableAlerts() {
   }
 }
 function openTopic(topic) {
-  if (["Tasks", "Updates", "Projects"].includes(topic)) {
-    page = topic;
+  if (
+    ["Tasks", "Chats", "Projects"].includes(
+      topic === "Updates" ? "Chats" : topic,
+    )
+  ) {
+    page = topic === "Updates" ? "Chats" : topic;
     query = status = owner = project = deadline = "";
   }
 }
@@ -819,11 +838,13 @@ async function loadPreview(button) {
   button.dataset.busy = "1";
   const id = button.dataset.id;
   try {
-    const blob = await requestData("media", { id });
+    const media = d.updates.find((u) => u.id === id).media;
+    const video = media.type.startsWith("video/");
+    const stream = media.multipart ? await streamURL(id, media) : null;
+    const blob = stream ? null : await requestData("media", { id });
     if (!button.isConnected) return;
-    const video = blob.type.startsWith("video/");
-    const url = URL.createObjectURL(blob);
-    mediaURLs.add(url);
+    const url = stream || URL.createObjectURL(blob);
+    if (blob) mediaURLs.add(url);
     const item = document.createElement(video ? "video" : "img");
     const label = d.updates.find((u) => u.id === id).media.name;
     button.setAttribute("aria-label", "Open " + label);
@@ -862,4 +883,105 @@ function viewMedia(button, id) {
   viewer.onclick = (e) => {
     if (e.target === viewer) viewer.close();
   };
+}
+const PART = 3 * 1024 ** 2;
+const transfers = new WeakMap();
+function formatBytes(n) {
+  return n >= 1024 ** 3
+    ? (n / 1024 ** 3).toFixed(2) + " GB"
+    : n >= 1024 ** 2
+      ? (n / 1024 ** 2).toFixed(1) + " MB"
+      : Math.ceil(n / 1024) + " KB";
+}
+async function uploadLarge(file, send, form) {
+  let job = transfers.get(file);
+  if (!job) {
+    job = {
+      upload: crypto.randomUUID(),
+      type: file.type,
+      name: file.name,
+      size: file.size,
+      tickets: [],
+    };
+    transfers.set(file, job);
+  }
+  const count = Math.ceil(file.size / PART);
+  let cursor = 0,
+    completed = job.tickets.filter(Boolean).length,
+    error;
+  const active = () => modal.open && form.isConnected && !error;
+  const progress = () =>
+    (send.textContent =
+      "Uploading " +
+      Math.floor((completed / count) * 100) +
+      "% · " +
+      formatBytes(file.size));
+  progress();
+  async function worker() {
+    while (active() && cursor < count) {
+      const index = cursor++;
+      if (job.tickets[index]) continue;
+      try {
+        const data = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result.split(",")[1]);
+          r.onerror = reject;
+          r.readAsDataURL(file.slice(index * PART, (index + 1) * PART));
+        });
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            if (!active()) return;
+            const result = await requestData("uploadPart", {
+              file: {
+                upload: job.upload,
+                size: file.size,
+                type: file.type,
+                index,
+                data,
+              },
+            });
+            job.tickets[index] = result.ticket;
+            completed++;
+            progress();
+            break;
+          } catch (e) {
+            if (attempt === 2 || e.status < 500) throw e;
+            await new Promise((resolve) =>
+              setTimeout(resolve, 1500 * (attempt + 1)),
+            );
+          }
+        }
+      } catch (e) {
+        error = e;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 3 }, worker));
+  if (error)
+    throw Error(
+      (error.message || "Upload interrupted") + ". Tap Send again to retry.",
+    );
+  if (!active() || completed !== count) throw Error("Upload stopped");
+  send.textContent = "Publishing…";
+  return job;
+}
+async function removeParts(tickets) {
+  let failed = 0;
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      while (tickets.length) {
+        try {
+          await requestData("removePart", { ticket: tickets.pop() });
+        } catch {
+          failed++;
+        }
+      }
+    }),
+  );
+  if (failed) notify("Post removed. Some encrypted parts remain in Drive.");
+}
+async function streamURL(id, media) {
+  if (!navigator.serviceWorker?.controller)
+    throw Error("Refresh the app to enable large files");
+  return "/av-media/" + id + "/" + media.size;
 }
