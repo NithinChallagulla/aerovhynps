@@ -696,3 +696,66 @@ button:disabled {
     font-size: 13px;
   }
 }
+.preview {
+  display: block;
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  background: #101632;
+  color: white;
+  border: 0;
+  min-height: 85px;
+  width: min(100%, 320px);
+  margin: 12px 0;
+}
+.preview img,
+.preview video {
+  width: 100%;
+  height: 200px;
+  display: block;
+  object-fit: cover;
+}
+.preview span {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  background: #111934dc;
+  color: #fff;
+  padding: 6px 12px;
+}
+.viewer[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: #060a16;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.viewer img,
+.viewer video {
+  max-width: 100%;
+  max-height: 100dvh;
+  object-fit: contain;
+}
+.viewer video {
+  width: 100%;
+  height: 100%;
+}
+.viewer button {
+  position: absolute;
+  right: 16px;
+  top: max(16px, env(safe-area-inset-top));
+  background: #181f39dd;
+  color: white;
+  border: 1px solid #ffffff55;
+}
+body:has(.viewer[open]) {
+  overflow: hidden;
+}

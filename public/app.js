@@ -62,6 +62,7 @@ modal.onclose = () => {
 
 const tabs = new BroadcastChannel("av-session");
 function clearView() {
+  releasePreviews();
   d = null;
   admin = false;
   page = "Overview";
@@ -157,7 +158,7 @@ const empty = (s) => '<p class="empty">' + s + "</p>";
 const installButton = () =>
   standalone() ? "" : btn("install", "Install app", "quiet install");
 const post = (u, remove = false) =>
-  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small>${u.to ? "<small class=direct>Private · to " + name(u.to) + "</small>" : ""}<div class="copy">${esc(u.text)}</div>${u.media ? btn("media", "↓ " + esc(u.media.name) + " · "+esc(u.media.storage)+ " · " + Math.ceil(u.media.size / 1024) + " KB", "file", u.id) : ""}${(admin || u.by === d.id) && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
+  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small>${u.to ? "<small class=direct>Private · to " + name(u.to) + "</small>" : ""}<div class="copy">${esc(u.text)}</div>${u.media ? (/^(image|video)\//.test(u.media.type) ? thumb(u) : btn("media", "↓ " + esc(u.media.name) + " · " + esc(u.media.storage) + " · " + Math.ceil(u.media.size / 1024) + " KB", "file", u.id)) : ""}${(admin || u.by === d.id) && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
 const stage = (t) =>
   `<span class="s${stages.indexOf(t.stage)}">${t.stage}</span>`;
 const pname = (t) =>
@@ -176,6 +177,7 @@ const sorted = () =>
       a.due.localeCompare(b.due),
   );
 function render() {
+  releasePreviews();
   const pages = [
     "Overview",
     "Tasks",
@@ -259,6 +261,7 @@ function render() {
           : "";
   app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", d.alerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
   if (page === "Tasks") filter();
+  document.querySelectorAll(".preview").forEach((el) => observer.observe(el));
 }
 function filter() {
   $("#rows").innerHTML =
@@ -395,6 +398,8 @@ document.onclick = (e) => {
             "> Disable access</label>",
         ),
       );
+    case "preview":
+      return viewMedia(el, id);
     case "media":
       return downloadMedia(id);
     case "alerts":
@@ -785,3 +790,76 @@ new MutationObserver(() => {
   if (host && !host.querySelector("canvas")) landscape(host);
 }).observe(app, { childList: true });
 
+const mediaURLs = new Set();
+const viewer = document.createElement("dialog");
+viewer.className = "viewer";
+document.body.append(viewer);
+viewer.onclose = () => viewer.replaceChildren();
+function releasePreviews() {
+  observer.disconnect();
+  viewer.close();
+  for (const url of mediaURLs) URL.revokeObjectURL(url);
+  mediaURLs.clear();
+}
+function thumb(u) {
+  return btn("preview", "Loading preview…", "preview", u.id);
+}
+const observer = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries)
+      if (entry.isIntersecting) {
+        observer.unobserve(entry.target);
+        loadPreview(entry.target);
+      }
+  },
+  { rootMargin: "150px" },
+);
+async function loadPreview(button) {
+  if (button.dataset.busy) return;
+  button.dataset.busy = "1";
+  const id = button.dataset.id;
+  try {
+    const blob = await requestData("media", { id });
+    if (!button.isConnected) return;
+    const video = blob.type.startsWith("video/");
+    const url = URL.createObjectURL(blob);
+    mediaURLs.add(url);
+    const item = document.createElement(video ? "video" : "img");
+    const label = d.updates.find((u) => u.id === id).media.name;
+    button.setAttribute("aria-label", "Open " + label);
+    if (video) {
+      item.muted = true;
+      item.playsInline = true;
+      item.preload = "metadata";
+    } else item.alt = label;
+    item.src = url + (video ? "#t=0.1" : "");
+    button.replaceChildren(item);
+    const icon = document.createElement("span");
+    icon.textContent = video ? "▶ Play" : "⛶ View";
+    button.append(icon);
+    button.dataset.url = url;
+  } catch {
+    button.textContent = "Preview unavailable · Retry";
+  } finally {
+    delete button.dataset.busy;
+  }
+}
+function viewMedia(button, id) {
+  if (!button.dataset.url) return loadPreview(button);
+  const video = !!button.querySelector("video");
+  const item = document.createElement(video ? "video" : "img");
+  if (video) {
+    item.controls = true;
+    item.playsInline = true;
+    item.autoplay = true;
+  } else item.alt = d.updates.find((u) => u.id === id).media.name;
+  item.src = button.dataset.url;
+  const close = document.createElement("button");
+  close.textContent = "✕ Close";
+  close.onclick = () => viewer.close();
+  viewer.replaceChildren(item, close);
+  viewer.showModal();
+  viewer.onclick = (e) => {
+    if (e.target === viewer) viewer.close();
+  };
+}
