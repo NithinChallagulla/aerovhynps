@@ -21,7 +21,7 @@ export async function send(op,fields={}){
  const signature=createHmac("sha256",derive("drive").toString("hex")).update(payload).digest("base64");
  const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({payload,signature}),signal:AbortSignal.timeout(24000)});
  const value=await r.json();
- if(!r.ok||value.ok!==true)throw Error("Drive "+value.phase+" "+value.delta+" "+[...createHash("sha256").update(derive("drive").toString("hex")).digest().subarray(0,6)]);
+ if(!r.ok||value.ok!==true)throw Error("Drive request failed");
  return value;
 }
 export async function snapshot(){

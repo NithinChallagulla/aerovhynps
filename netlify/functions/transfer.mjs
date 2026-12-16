@@ -12,7 +12,18 @@ export default async function transfer(req){
  const token=req.headers.get("cookie")?.match(/(?:^|; *)__Host-av=([a-f0-9]+)/)?.[1];
  if(req.method!=="POST"||req.headers.get("content-type")!=="application/json"||!token||admin.auth!==createHash("sha256").update(token).digest("hex")||admin.expiry<Date.now())return new Response(null,{status:403});
  const action=(await req.json()).action;
- if(stage)return Response.json({stage:true});
+
+ if(stage){
+ if(action!=="retire")return Response.json({stage:true});
+ const copy=await snapshot();
+ const {blobs}=await legacy.list();
+ for(const item of blobs){
+ if(item.key===key||item.key.startsWith("permits/"))continue;
+ if(!isDeepStrictEqual(copy.records[item.key],await legacy.get(item.key,{type:"json"})))return Response.json({error:"unverified"}, {status:409});
+ }
+ await Promise.all(blobs.filter(x=>x.key!==key).map(x=>legacy.delete(x.key)));
+ return Response.json({remaining:(await legacy.list()).blobs.length});
+ }
  let phase="read";
  try{
  const current=await snapshot();
