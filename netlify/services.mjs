@@ -1,7 +1,10 @@
 import * as webpush from "web-push";
-import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
-const folder = "1GF2Bxn1x0BMPr1slEjyCawb1iSYXve_y";
-const drive = "https://www.googleapis.com/drive/v3/files/";
+import {
+  createHash,
+  randomBytes,
+  createCipheriv,
+  createDecipheriv,
+} from "node:crypto";
 const types = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -15,24 +18,36 @@ const types = {
   "audio/webm": "webm",
   "application/pdf": "pdf",
 };
-async function token() {
-  const {
-    GOOGLE_CLIENT_ID: client_id,
-    GOOGLE_CLIENT_SECRET: client_secret,
-    GOOGLE_REFRESH_TOKEN: refresh_token,
-  } = process.env;
-  const r = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      client_id,
-      client_secret,
-      refresh_token,
-      grant_type: "refresh_token",
-    }),
-    signal: AbortSignal.timeout(4500),
-  });
-  if (!r.ok) throw Error("Google authorization failed");
-  return { Authorization: "Bearer " + (await r.json()).access_token };
+
+
+async function drive(store, op, id, bytes) {
+  const endpoint=process.env.AEROVHYN_DRIVE_URL;
+  if(!endpoint)throw {status:424,error:"Google Drive authorization pending. You can still send text updates."};
+  const payload = JSON.stringify({ op, id, data: bytes?.toString("base64") });
+  const ticket = randomBytes(32).toString("hex"),
+    key = "permits/" + ticket;
+  const digest = createHash("sha256").update(payload).digest("base64");
+  const grant = await store.setJSON(
+    key,
+    { digest, until: Date.now() + 45000 },
+    { onlyIfNew: true },
+  );
+  if (!grant.modified) throw Error("Ticket error");
+  try {
+    const r = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket, payload }),
+      signal: AbortSignal.timeout(18000),
+    });
+    const result = await r.json();
+    if (!r.ok || !result.ok) throw Error("Drive unavailable");
+    return result;
+  } catch {
+    throw { status: 424, error: "Google Drive unavailable. Please retry." };
+  } finally {
+    await store.delete(key).catch(() => {});
+  }
 }
 export async function saveMedia(store, id, file) {
   if (!Object.hasOwn(types, file.type) || typeof file.data !== "string")
@@ -52,56 +67,15 @@ export async function saveMedia(store, id, file) {
     iv: iv.toString("base64"),
     tag: cipher.getAuthTag().toString("base64"),
   };
-  if (process.env.GOOGLE_REFRESH_TOKEN) {
-    try {
-      const headers = await token();
-      const boundary = "av" + id;
-      const data = Buffer.concat([
-        Buffer.from(
-          "--" +
-            boundary +
-            "\r\nContent-Type: application/json\r\n\r\n" +
-            JSON.stringify({ name: id + ".enc", parents: [folder] }) +
-            "\r\n--" +
-            boundary +
-            "\r\nContent-Type: application/octet-stream\r\n\r\n",
-        ),
-        body,
-        Buffer.from("\r\n--" + boundary + "--\r\n"),
-      ]);
-      const r = await fetch(
-        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true",
-        {
-          method: "POST",
-          headers: {
-            ...headers,
-            "Content-Type": "multipart/related; boundary=" + boundary,
-          },
-          body: data,
-          signal: AbortSignal.timeout(9000),
-        },
-      );
-      if (r.ok) {
-        media.drive = (await r.json()).id;
-        if (media.drive) return media;
-      }
-    } catch {
-      console.warn("Drive unavailable. Using private storage.");
-    }
-  }
-  media.blob = "media/" + id;
-  await store.set(media.blob, body);
+
+  media.drive = (await drive(store, "put", id, body)).id;
+  if (!media.drive) throw Error("Missing Drive file");
   return media;
 }
 export async function readMedia(store, m) {
-  let body;
-  if (m.drive) {
-    const r = await fetch(drive + m.drive + "?alt=media", {
-      headers: await token(),
-    });
-    if (!r.ok) throw Error("Drive unavailable");
-    body = await r.arrayBuffer();
-  } else body = await store.get(m.blob, { type: "arrayBuffer" });
+  const body = m.drive
+    ? Buffer.from((await drive(store, "get", m.drive)).data, "base64")
+    : await store.get(m.blob, { type: "arrayBuffer" });
   const decrypt = createDecipheriv(
     "aes-256-gcm",
     Buffer.from(m.secret, "base64"),
@@ -125,13 +99,9 @@ export async function readMedia(store, m) {
 }
 export async function discard(store, m) {
   if (!m) return;
-  if (m.drive) {
-    const r = await fetch(drive + m.drive + "?supportsAllDrives=true", {
-      method: "DELETE",
-      headers: await token(),
-    });
-    if (!r.ok && r.status !== 404) throw Error("Drive deletion failed");
-  } else await store.delete(m.blob);
+
+  if (m.drive) await drive(store, "delete", m.drive);
+  else await store.delete(m.blob);
 }
 export const keys = () => webpush.generateVAPIDKeys();
 export function validSub(s) {
@@ -159,4 +129,5 @@ export async function deliver(d, targets, actor, topic) {
     }),
   );
 }
+
 
