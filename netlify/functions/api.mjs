@@ -515,7 +515,7 @@ export async function handle(req, store) {
         console.warn("Media cleanup failed"),
       );
     if (a === "logout") return reply({});
-    if (users[id].pending) return reply({ pending: true });
+    if (users[id].pending) return reply({pending:true,id,isAdmin:admin});
     return reply({
       rev: d.rev,
       cleanup: deletedMedia?.parts
