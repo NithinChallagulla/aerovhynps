@@ -19,10 +19,16 @@ const types = {
   "application/pdf": "pdf",
 };
 
-
 async function drive(store, op, id, bytes) {
-  const endpoint=process.env.AEROVHYN_DRIVE_URL;
-  if(!endpoint)throw {status:424,error:"Google Drive authorization pending. You can still send text updates."};
+  const endpoint =
+    process.env.AEROVHYN_DRIVE_URL ||
+    "https://script.google.com/macros/s/AKfycbzkb0iK1Z77hNCVALa30wM1MYRiItOSOD6m-C_ta70pn7u-kcZ0yCvHiLbG0v2GMNdk/exec";
+  if (!endpoint)
+    throw {
+      status: 424,
+      error:
+        "Google Drive authorization pending. You can still send text updates.",
+    };
   const payload = JSON.stringify({ op, id, data: bytes?.toString("base64") });
   const ticket = randomBytes(32).toString("hex"),
     key = "permits/" + ticket;
@@ -129,5 +135,3 @@ export async function deliver(d, targets, actor, topic) {
     }),
   );
 }
-
-
