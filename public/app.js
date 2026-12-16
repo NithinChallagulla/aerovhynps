@@ -81,8 +81,8 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
 function passwordFields() {
-  const attrs =
-    'required minlength="15" maxlength="256" autocomplete="new-password"';
+  const isAdmin = d?.id === "admin";
+  const attrs = `required minlength="${isAdmin ? 15 : 6}" maxlength="256" autocomplete="new-password"`;
   return (
     input(
       "password",
@@ -93,14 +93,14 @@ function passwordFields() {
     ) +
     input("next", "New password", "", "password", attrs) +
     input("confirm", "Confirm new password", "", "password", attrs) +
-    '<small>Use 15–256 characters. Choose a unique passphrase with at least five distinct characters.</small><button class="primary">Save password</button>'
+    `<small>${isAdmin ? "Use 15–256 characters with at least five distinct characters." : "Use at least 6 characters. Six digits are accepted. A longer, unique password is safer."}</small><button class="primary">Save password</button>`
   );
 }
 function setup() {
   app.innerHTML =
     '<main class="login"><section>' +
     brand +
-    '<h1>Secure your account</h1></section><form data-form="password"><h2>Set your private password</h2><p>Enter the password you just used, then choose a new one to open your workspace.</p>' +
+    '<h1>Secure your account</h1></section><form data-form="password"><h2>Set your private password</h2><p>Please reset your password to continue. Enter the temporary password you just used and choose a new one.</p>' +
     passwordFields() +
     btn("logout", "Sign out", "quiet") +
     "</form></main>";
@@ -391,7 +391,7 @@ document.onclick = (e) => {
               "Temporary password (optional)",
               "",
               "password",
-              'minlength="15" autocomplete="new-password"',
+              'minlength="6" autocomplete="new-password"',
             ) +
             '<label><input type="checkbox" name="disabled" ' +
             (d.users[id].disabled ? "checked" : "") +

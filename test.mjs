@@ -51,12 +51,13 @@ async function login(user) {
   const token = await call("", "login", { user, password });
   if (user === "admin") {
     assert.equal((await call(token, "session")).id, "admin");
+    await call(token, "password", { password, next: "001122" }, 400);
     return token;
   }
   assert.deepEqual(await call(token, "load"), { pending: true });
   await call(token, "update", { text: "blocked" }, 403);
   await call(token, "password", { password, next: "short" }, 400);
-  const next = "Unique long test phrase " + user;
+  const next = user === "taran" ? "001122" : "Unique long test phrase " + user;
   const updated = await call(token, "password", { password, next });
   await call(token, "load", {}, 401);
   await call("", "login", { user, password }, 401);

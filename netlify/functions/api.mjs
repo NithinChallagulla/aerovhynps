@@ -34,13 +34,15 @@ function matches(user, password) {
     )
   );
 }
-function replacePassword(user, password, temporary) {
+function replacePassword(user, password, temporary, isAdmin = false) {
   check(
     typeof password === "string" &&
-      password.trim().length >= 15 &&
+      password.trim().length >= (isAdmin ? 15 : 6) &&
       password.length <= 256 &&
-      new Set(password).size >= 5,
-    "Use 15–256 characters with at least five distinct characters.",
+      (!isAdmin || new Set(password).size >= 5),
+    isAdmin
+      ? "Use 15–256 characters with at least five distinct characters."
+      : "Use 6–256 characters. Six digits are accepted.",
     400,
   );
   const prior = {
@@ -178,7 +180,7 @@ export async function handle(req, store) {
         check(false, invalid, a === "login" ? 401 : 400);
       }
       delete u.failures;
-      if (a === "password") replacePassword(u, b.next, false);
+      if (a === "password") replacePassword(u, b.next, false, id === "admin");
       issue();
     }
     check(id && !users[id].disabled, "Please sign in", 401);

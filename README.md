@@ -19,7 +19,7 @@ Use a single trusted production site. Avoid untrusted deploy previews with acces
 
 Every pre-upgrade intern must set a private password before accessing work. Enter the current password twice during onboarding (once at login and once to authorize the change). The setup session expires after 15 minutes. Admin-issued temporary passwords follow the same flow. Verify identity privately before resetting an account. A phone number alone cannot verify identity. Complete onboarding promptly and disable unused accounts.
 
-Use Password to change credentials later. The current and previous four passwords are rejected. Five failed attempts within a 15-minute window block authentication until the window ends. Password changes rotate the session. The first persisted authentication migrates legacy records and invalidates old sessions. Avoid rolling back to older deployments or restoring outdated credential records. Keep the repository private, restrict deployment access and disable untrusted previews.
+Intern passwords can be 6–256 characters, including six digits. Use a longer unique password where possible. Admin passwords require at least 15 characters and five distinct characters. Use Password to change credentials later. The current and previous four passwords are rejected. Five failed attempts within a 15-minute window block authentication until the window ends. Password changes rotate the session. The first persisted authentication migrates legacy records and invalidates old sessions. Avoid rolling back to older deployments or restoring outdated credential records. Keep the repository private, restrict deployment access and disable untrusted previews.
 
 ## Development
 
