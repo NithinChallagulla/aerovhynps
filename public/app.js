@@ -31,7 +31,8 @@ const input = (name, title, value = "", type = "text", extra = "required") =>
   `<label>${title}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
 const area = (name, title, value = "") =>
   `<label>${title}<textarea maxlength="3000" name="${name}">${esc(value)}</textarea></label>`;
-const brand = '<div class="brand"><img src="/aerovhyn.png" alt="Aerovhyn" width="1600" height="976"></div>';
+const brand =
+  '<div class="brand"><img src="/aerovhyn.png" alt="Aerovhyn" width="1600" height="976"></div>';
 const date = (v) =>
   new Date(v).toLocaleString("en", {
     month: "short",
@@ -116,8 +117,18 @@ async function api(action, b = {}) {
     const data = await res.json();
     if (res.ok && ["logout", "password", "login"].includes(action))
       tabs.postMessage("changed");
-    if(action==="login" && !res.ok){const f=$('form[data-form="login"]'); f.elements.password.value="";f.elements.password.focus();$("#loginError").textContent=data.error;return;}
-    if (data.signedOut || res.status === 401 || (action === "logout" && res.ok)) {
+    if (action === "login" && !res.ok) {
+      const f = $('form[data-form="login"]');
+      f.elements.password.value = "";
+      f.elements.password.focus();
+      $("#loginError").textContent = data.error;
+      return;
+    }
+    if (
+      data.signedOut ||
+      res.status === 401 ||
+      (action === "logout" && res.ok)
+    ) {
       clearView();
       page = "Overview";
       query = status = owner = project = "";
@@ -140,11 +151,13 @@ async function api(action, b = {}) {
   }
 }
 function login() {
-  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Your workspace.</h1><p>Plan your day. Track projects. Share progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password",'required autocomplete="current-password"')}<div id="loginError" role="alert"></div><button class="primary">Sign in &nbsp; →</button></form></main>`;
+  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Your workspace.</h1><p>Plan your day. Track projects. Share progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password", 'required autocomplete="current-password"')}<div id="loginError" role="alert"></div><button class="primary">Sign in &nbsp; →</button>${installButton()}</form></main>`;
 }
 const empty = (s) => '<p class="empty">' + s + "</p>";
+const installButton = () =>
+  standalone() ? "" : btn("install", "Install app", "quiet install");
 const post = (u, remove = false) =>
-  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small><div class="copy">${esc(u.text)}</div>${(admin || u.by === d.id) && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
+  `<article><b>${name(u.by)}</b> <small>${date(u.time)}</small>${u.to ? "<small class=direct>Private · to " + name(u.to) + "</small>" : ""}<div class="copy">${esc(u.text)}</div>${u.media ? btn("media", "↓ " + esc(u.media.name) + " · "+esc(u.media.storage)+ " · " + Math.ceil(u.media.size / 1024) + " KB", "file", u.id) : ""}${(admin || u.by === d.id) && remove ? btn("updates", "Delete", "quiet", u.id) : ""}</article>`;
 const stage = (t) =>
   `<span class="s${stages.indexOf(t.stage)}">${t.stage}</span>`;
 const pname = (t) =>
@@ -238,13 +251,13 @@ function render() {
       "</section>";
   const add =
     page === "Updates"
-      ? btn("update", admin ? "+ Announcement" : "+ Check-in", "primary")
+      ? btn("update", "+ New update", "primary")
       : admin && page === "Projects"
         ? btn("project", "+ New project", "primary")
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", d.alerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
   if (page === "Tasks") filter();
 }
 function filter() {
@@ -289,7 +302,7 @@ function show(title, body) {
     body;
   modal.showModal();
 }
-document.onsubmit = (e) => {
+document.onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
   if (
@@ -297,6 +310,34 @@ document.onsubmit = (e) => {
     f.elements.next.value !== f.elements.confirm.value
   )
     return notify("New passwords do not match");
+  if (f.dataset.form === "update") {
+    const file = f.elements.attachment.files[0];
+    if (file?.size > 3145728) return notify("Choose a file up to 3 MB");
+    if (!file && !f.elements.text.value.trim())
+      return notify("Add a message or attachment");
+    const payload = { text: f.elements.text.value, to: f.elements.to.value };
+    const send = f.querySelector(".primary");
+    send.disabled = true;
+    send.textContent = "Sending…";
+    try {
+      if (file) {
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result.split(",")[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        payload.file = { type: file.type, name: file.name, data };
+      }
+      await api("update", payload);
+    } catch {
+      notify("Could not read file");
+    } finally {
+      send.disabled = false;
+      send.textContent = "Send";
+    }
+    return;
+  }
   api(f.dataset.form, {
     id: f.dataset.id,
     ...Object.fromEntries(new FormData(f)),
@@ -306,6 +347,7 @@ document.onclick = (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const { action: a, id } = el.dataset;
+  if (a === "install") return installApp();
   if (a === "logout") return api(a);
   if (!d?.tasks) return;
   const t = d.tasks.find((x) => x.id === id) || {},
@@ -353,19 +395,25 @@ document.onclick = (e) => {
             "> Disable access</label>",
         ),
       );
+    case "media":
+      return downloadMedia(id);
+    case "alerts":
+      return enableAlerts();
     case "update":
       return show(
-        admin ? "Announcement" : "Daily check-in",
+        "New update",
         form(
           a,
           "",
-          area(
-            "text",
-            admin
-              ? "Message for everyone"
-              : "Progress, next steps and blockers • visible to everyone",
-          ),
-          "Publish",
+          select("to", "Share with", [
+            ["", "Everyone"],
+            ...Object.entries(d.users)
+              .filter(([k, u]) => k !== d.id && !u.disabled)
+              .map(([k, u]) => [k, u.name]),
+          ]) +
+            area("text", "Message") +
+            '<label>Attach media<input type="file" name="attachment" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/webm,application/pdf"></label><small>One image, video, audio file or PDF up to 3 MB. Choose a person for a private update.</small>',
+          "Send",
         ),
       );
     case "task":
@@ -425,6 +473,114 @@ document.onclick = (e) => {
   }
 };
 let deadline = "";
+const standalone = () =>
+  matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+let installEvent;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installEvent = e;
+});
+window.addEventListener("appinstalled", () => {
+  document.querySelectorAll(".install").forEach((el) => el.remove());
+  notify("Installed. Sign in and enable alerts.");
+});
+async function installApp() {
+  if (installEvent) {
+    const prompt = installEvent;
+    installEvent = null;
+    await prompt.prompt();
+    return;
+  }
+  show(
+    "Install Aerovhyn",
+    "<p>In Chrome on Android, open the ⋮ menu, choose Add to Home screen, then Install. On iPhone, use Share → Add to Home Screen.</p><p>Open the app, sign in and choose Enable alerts.</p>",
+  );
+}
+async function requestData(action, fields = {}) {
+  const r = await fetch("/.netlify/functions/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...fields }),
+  });
+  if (!r.ok) throw Error((await r.json()).error || "Request failed");
+  return action === "media" ? r.blob() : r.json();
+}
+async function downloadMedia(id) {
+  try {
+    const media = d.updates.find((u) => u.id === id).media;
+    const blob = await requestData("media", { id });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download =
+      media.name.replace(/[^a-z0-9_-]/gi, "_") +
+      "." +
+      ({ "image/jpeg": "jpg", "audio/mpeg": "mp3", "audio/mp4": "m4a" }[
+        media.type
+      ] || media.type.split("/")[1]);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (e) {
+    notify(e.message);
+  }
+}
+async function enableAlerts() {
+  try {
+    if (!window.PushManager || !window.Notification || !navigator.serviceWorker)
+      return notify("Push alerts require a supported browser and HTTPS.");
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted")
+      return notify(
+        "Allow notifications in browser settings to receive alerts.",
+      );
+    const reg = await navigator.serviceWorker.ready;
+    const manager = reg.pushManager;
+    let sub = await manager.getSubscription();
+    if (d.alerts && sub && confirm("Turn off workspace notifications?")) {
+      await requestData("unsubscribe");
+      await sub.unsubscribe();
+      d.alerts = false;
+      render();
+      return;
+    }
+    if (d.alerts && sub) return;
+    const { key } = await requestData("pushKey");
+    if (sub) await sub.unsubscribe();
+    sub = await manager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: Uint8Array.from(
+        atob(key.replaceAll("-", "+").replaceAll("_", "/") + "="),
+        (c) => c.charCodeAt(0),
+      ),
+    });
+    await requestData("subscribe", { sub: sub.toJSON() });
+    d.alerts = true;
+    render();
+    await reg.showNotification("Aerovhyn alerts enabled", {
+      body: "You’ll receive updates for your work on this device.",
+      icon: "/app192.png",
+    });
+  } catch (e) {
+    notify(e.message);
+  }
+}
+function openTopic(topic) {
+  if (["Tasks", "Updates", "Projects"].includes(topic)) {
+    page = topic;
+    query = status = owner = project = deadline = "";
+  }
+}
+openTopic(new URLSearchParams(location.search).get("open"));
+if (navigator.serviceWorker) {
+  navigator.serviceWorker
+    .register("/sw.js")
+    .catch(() => notify("Installation unavailable. Reload to retry."));
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (d?.tasks && !modal.open) {
+      openTopic(e.data);
+      api("load");
+    } else notify("New activity. Refresh after saving.");
+  });
+}
 api("session");
 function ring(n, total) {
   const pct = total ? (100 * n) / total : 0;

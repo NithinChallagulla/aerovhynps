@@ -16,6 +16,7 @@
   },
   "homepage": "https://github.com/NithinChallagulla/aerovhynps#readme",
   "dependencies": {
-    "@netlify/blobs": "^11.1.13"
+    "@netlify/blobs": "^11.1.13",
+    "web-push": "^4.0.0"
   }
 }

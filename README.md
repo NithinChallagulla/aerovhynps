@@ -24,3 +24,15 @@ Use Password to change credentials later. The current and previous four password
 ## Development
 
 Use Node 22 and npm ci. Run Netlify Dev with a separate development store. A plain static server cannot run the API. Run npm test -- /path/to/Private-logins.txt with the original six seed credentials (username and password separated by whitespace per line). Tests use an in-memory store and do not touch live data. Never commit passwords.
+
+## Mobile and media
+
+Open the production HTTPS URL in Android Chrome, select Install app and launch from the home screen. Sign in and choose Enable alerts. Allow notifications in Android and Chrome. One push subscription is stored per account. Signing out removes it. Assignments, status changes, comments, project changes, posts and removals notify affected recipients except the actor. Push payloads carry only a category. Delivery requires a working push service and browser permission. No private workspace data is cached for offline use.
+
+Choose Updates → New update → Share with. Everyone publishes to the team. A specific recipient restricts the post and attachment to the two accounts. Administrators can see generic activity metadata. The server encrypts each attachment using AES-256-GCM with a unique key in the private workspace index. Back up the index and media together. The attachment limit is 3 MiB per update. Treat downloads as untrusted.
+
+### Optional Google Drive storage
+
+The destination folder ID is 1GF2Bxn1x0BMPr1slEjyCawb1iSYXve_y. Restrict folder sharing to trusted people. The app never makes individual files public. To enable Drive, use a Google Cloud project with Drive API enabled and an OAuth client. Authorize a dedicated Google account that has write access to the folder, with offline access and a refresh token. Use drive.file scope with the folder explicitly selected via Google Picker for that OAuth client, or a dedicated integration account with only the intended folder accessible and authorized Drive scope. Configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN as private Netlify Functions environment variables for production and redeploy. Keep these secrets out of source control. Use a production OAuth consent configuration for sustained access.
+
+Without those variables or if Drive uploads fail, new files go to private Netlify Blobs. Existing files stay where uploaded. Retain Drive access to read previous Drive attachments. Deletion removes the post and attempts to delete its stored object. A failed remote deletion can leave an encrypted orphan.

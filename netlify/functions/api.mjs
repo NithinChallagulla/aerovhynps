@@ -1,3 +1,11 @@
+import {
+  saveMedia,
+  readMedia,
+  discard,
+  deliver,
+  validSub,
+  keys,
+} from "../services.mjs";
 import { getStore } from "@netlify/blobs";
 import {
   randomBytes,
@@ -82,9 +90,10 @@ export async function handle(req, store) {
         req.headers.get("sec-fetch-site") === "same-origin",
     );
     const raw = await req.text();
-    check(raw.length < 20000, "Request too large", 400);
+    check(raw.length < 4250000, "Request too large", 400);
     const b = JSON.parse(raw),
-      a = b.action==="session"?"load":b.action;
+      a = b.action === "session" ? "load" : b.action;
+    check(raw.length < 20000 || a === "update", "Request too large", 400);
     const record = await store.getWithMetadata("workspace.json", {
       type: "json",
     });
@@ -122,7 +131,8 @@ export async function handle(req, store) {
       (k) =>
         token && users[k].auth === hash(token) && users[k].expiry > Date.now(),
     );
-    if(b.action==="session" && (!id||users[id].disabled))return reply({signedOut:true});
+    if (b.action === "session" && (!id || users[id].disabled))
+      return reply({ signedOut: true });
     const setCookie = (v, age) =>
       (cookie =
         "__Host-av=" +
@@ -179,6 +189,43 @@ export async function handle(req, store) {
       return v;
     };
     const entry = { id: randomUUID(), by: id, time: now };
+    d.privateUpdates ??= [];
+    const allPosts = () =>
+      [...d.updates, ...d.privateUpdates].sort((a, b) =>
+        b.time.localeCompare(a.time),
+      );
+    const visible = (u) => !u.to || u.to === id || u.by === id;
+    if (a === "media") {
+      const post = allPosts().find((u) => u.id === b.id && visible(u));
+      check(post?.media);
+      return await readMedia(store, post.media);
+    }
+    if (a === "subscribe" || a === "unsubscribe") {
+      if (a === "subscribe") {
+        check(d.vapid && validSub(b.sub), "Invalid push subscription", 400);
+        for (const user of Object.values(users))
+          if (user.push?.endpoint === b.sub.endpoint) delete user.push;
+        users[id].push = {
+          endpoint: b.sub.endpoint,
+          keys: { auth: b.sub.keys.auth, p256dh: b.sub.keys.p256dh },
+        };
+      } else delete users[id].push;
+      const saved = await store.setJSON("workspace.json", d, {
+        onlyIfMatch: record.etag,
+      });
+      check(saved.modified, "Please retry", 409);
+      return reply({ ok: true });
+    }
+    if (a === "pushKey") {
+      if (!d.vapid) {
+        d.vapid = keys();
+        const saved = await store.setJSON("workspace.json", d, {
+          onlyIfMatch: record.etag,
+        });
+        check(saved.modified, "Please retry", 409);
+      }
+      return reply({ key: d.vapid.publicKey });
+    }
     const members = Object.keys(users).filter((k) => k !== "admin");
     const previous = {};
     if (d.files) {
@@ -202,7 +249,22 @@ export async function handle(req, store) {
       );
       return { tasks, projects };
     };
-    let label = "";
+    let label = "",
+      createdMedia,
+      deletedMedia,
+      topic = "Tasks",
+      targets = ["admin"];
+    const recipients = () => {
+      const t = d.tasks.find((t) => t.id === b.id);
+      const p = d.projects.find((p) => p.id === b.id);
+      return t
+        ? [t.owner]
+        : p
+          ? members.filter((k) => assignments(k).projects.includes(p))
+          : [];
+    };
+    if (["task", "project", "remove", "stage", "comment"].includes(a))
+      targets.push(...recipients());
     if (!["load", "login", "logout", "password"].includes(a)) {
       check(b.rev === d.rev, "Workspace changed. Refresh and try again.", 409);
       const t = d.tasks.find((x) => x.id === b.id);
@@ -228,11 +290,30 @@ export async function handle(req, store) {
         d.history = [];
         for (const member of members) delete users[member].auth;
       } else if (a === "update") {
-        d.updates.unshift({ ...entry, text: field("text", 3000) });
+        const to = b.to ?? "";
+        check(
+          typeof to === "string" &&
+            (!to ||
+              (Object.hasOwn(users, to) && to !== id && !users[to].disabled)),
+        );
+        const text = field("text", 3000, !!b.file);
+        if (b.file) createdMedia = await saveMedia(store, entry.id, b.file);
+        (to || createdMedia ? d.privateUpdates : d.updates).unshift({
+          ...entry,
+          text,
+          to,
+          media: createdMedia,
+        });
+        topic = "Updates";
+        targets = to ? [to] : Object.keys(users);
         label = admin ? "Posted an announcement" : "Shared a check-in";
       } else if (a === "remove" && b.kind === "updates") {
-        const post = d.updates.find((u) => u.id === b.id);
-        check(post && (admin || post.by === id));
+        const post = allPosts().find((u) => u.id === b.id);
+        check(post && visible(post) && (admin || post.by === id));
+        deletedMedia = post.media;
+        topic = "Updates";
+        targets = post.to ? [post.by, post.to] : Object.keys(users);
+        d.privateUpdates = d.privateUpdates.filter((u) => u !== post);
         d.updates = d.updates.filter((u) => u !== post);
         label = "Deleted an update";
       } else if (a === "comment" || a === "stage") {
@@ -324,11 +405,22 @@ export async function handle(req, store) {
           d[b.kind] = d[b.kind].filter((x) => x !== item);
         } else check(false);
       }
+      if (a === "task") targets.push(b.owner);
+      if (a === "project" || (a === "remove" && b.kind === "projects")) {
+        topic = "Projects";
+        targets.push(...recipients(), b.owner);
+      }
+      if (a === "person") {
+        topic = "Account";
+        targets.push(b.user);
+        if (b.password || b.disabled) delete users[b.user].push;
+      }
       if (label) d.history.unshift({ ...entry, text: label });
       d.history.length = Math.min(300, d.history.length);
       d.rev++;
     }
     if (a === "logout") {
+      delete users[id].push;
       delete users[id].auth;
       setCookie("", 0);
     }
@@ -360,15 +452,34 @@ export async function handle(req, store) {
         (result.modified ? retired : created).map((key) => store.delete(key)),
       );
       if (!result.modified) {
+        await discard(store, createdMedia).catch(() => {});
         cookie = undefined;
         return reply({ error: "Concurrent update. Refresh and retry." }, 409);
       }
     }
+    if (label) await deliver(d, targets, id, topic);
+    if (deletedMedia)
+      await discard(store, deletedMedia).catch(() =>
+        console.warn("Media cleanup failed"),
+      );
     if (a === "logout") return reply({});
     if (users[id].pending) return reply({ pending: true });
     return reply({
       rev: d.rev,
-      updates: d.updates,
+      alerts: !!users[id].push,
+      updates: allPosts()
+        .filter(visible)
+        .map(({ media, ...post }) => ({
+          ...post,
+          media: media
+            ? {
+                name: media.name,
+                type: media.type,
+                size: media.size,
+                storage: media.drive ? "Drive" : "Private storage",
+              }
+            : undefined,
+        })),
       projects: admin ? d.projects : assignments(id).projects,
       id,
       users: Object.fromEntries(

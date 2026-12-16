@@ -6,6 +6,7 @@ let db,
   rev = 0;
 const files = new Map();
 const store = {
+  set: async (k, v) => files.set(k, v),
   get: async (key) => structuredClone(files.get(key)),
   delete: async (key) => files.delete(key),
   getWithMetadata: async () => structuredClone(db),
@@ -46,7 +47,10 @@ const passwords = Object.fromEntries(
 async function login(user) {
   const password = passwords[user];
   const token = await call("", "login", { user, password });
-  if(user==="admin"){assert.equal((await call(token,"session")).id,"admin");return token;}
+  if (user === "admin") {
+    assert.equal((await call(token, "session")).id, "admin");
+    return token;
+  }
   assert.deepEqual(await call(token, "load"), { pending: true });
   await call(token, "update", { text: "blocked" }, 403);
   await call(token, "password", { password, next: "short" }, 400);
@@ -57,7 +61,7 @@ async function login(user) {
   await call(updated, "password", { password: next, next }, 400);
   return updated;
 }
-assert.deepEqual(await call("","session"),{signedOut:true});
+assert.deepEqual(await call("", "session"), { signedOut: true });
 await call("", "load", {}, 401);
 const a = await login("admin"),
   i = await login("taran"),
@@ -92,6 +96,32 @@ assert.equal(files.get(db.data.files.taran).tasks.length, 1);
 assert.equal(files.get(db.data.files.pranav).tasks.length, 0);
 assert.equal((await call(j, "load")).projects.length, 0);
 assert.equal((await call(i, "load")).projects.length, 1);
+const key = await call(i, "pushKey");
+assert.equal(key.key.length, 87);
+await call(i, "subscribe", { sub: { endpoint: "https://example.org/" } }, 400);
+const privatePost = (
+  await call(i, "update", {
+    to: "mithilesh",
+    text: "Personal",
+    file: { name: "test.pdf", type: "application/pdf", data: "JVBERg==" },
+  })
+).updates[0];
+assert(!privatePost.media.secret);
+assert.equal((await call(j, "load")).updates[0].id, privatePost.id);
+assert(!(await call(a, "load")).updates.some((u) => u.id === privatePost.id));
+await call(v, "media", { id: privatePost.id }, 403);
+await call(a, "media", { id: privatePost.id }, 403);
+const res = await handle(
+  new Request("https://example.org", {
+    method: "POST",
+    headers: { cookie: j, "content-type": "application/json" },
+    body: JSON.stringify({ action: "media", id: privatePost.id }),
+  }),
+  store,
+);
+assert.equal(await res.text(), "%PDF");
+await call(i, "remove", { kind: "updates", id: privatePost.id });
+assert(!files.has("media/" + privatePost.id));
 const post = (await call(i, "update", { text: "Progress" })).updates[0];
 await call(j, "remove", { kind: "updates", id: post.id }, 403);
 assert.equal(
