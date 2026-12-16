@@ -94,6 +94,11 @@ export async function handle(req, store) {
     const b = JSON.parse(raw),
       a = b.action === "session" ? "load" : b.action;
     check(raw.length < 20000 || a === "update", "Request too large", 400);
+    if (
+      b.action === "session" &&
+      !req.headers.get("cookie")?.includes("__Host-av=")
+    )
+      return reply({ signedOut: true });
     const record = await store.getWithMetadata("workspace.json", {
       type: "json",
     });

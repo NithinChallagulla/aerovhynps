@@ -209,3 +209,39 @@ assert(!db.data.users.intern1);
 assert.equal(files.get(db.data.files.taran).tasks.length, 1);
 
 console.log("All checks passed");
+
+// Simulate competing writes against the signed, encrypted Drive adapter.
+const { driveStore, commit } = await import("./netlify/drive.mjs");
+let remote = { etag: null };
+globalThis.fetch = async (url, options) => {
+  const { op, expected, data, nonce, parts } = JSON.parse(
+    JSON.parse(options.body).payload,
+  );
+  if (op === "read") return Response.json({ ok: true, ...remote });
+  if (expected !== remote.etag)
+    return Response.json({ ok: true, modified: false });
+  remote = { etag: nonce, data, parts };
+  return Response.json({ ok: true, modified: true });
+};
+const initialRecords = {
+  "workspace.json": { files: { one: "assignments/one/1.json" }, rev: 1 },
+  "assignments/one/1.json": { tasks: ["private"] },
+};
+await commit(initialRecords, null, new Set(Object.keys(initialRecords)));
+assert(remote.parts.one && !remote.data.includes("private"));
+const first = driveStore(),
+  second = driveStore();
+const index = await first.getWithMetadata("workspace.json");
+await second.getWithMetadata("workspace.json");
+assert.deepEqual(await first.get(index.data.files.one), { tasks: ["private"] });
+const option = { onlyIfMatch: index.etag };
+assert(
+  (await first.setJSON("workspace.json", { ...index.data, rev: 2 }, option))
+    .modified,
+);
+assert(!(await second.setJSON("workspace.json", index.data, option)).modified);
+assert.equal(
+  (await driveStore().getWithMetadata("workspace.json")).data.rev,
+  2,
+);
+console.log("Encrypted Drive concurrency checks passed");

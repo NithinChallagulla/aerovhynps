@@ -4,14 +4,14 @@ A private workspace for one administrator and five interns.
 
 ## Deploy
 
-1. Import this GitHub repository into Netlify and select main. Use the repository root, leave the build command blank and publish public. The function directory and bundler are configured in netlify.toml. No external database or environment variables are required.
+1. Import this GitHub repository into Netlify and select main. Use the repository root, leave the build command blank and publish public. The function directory and bundler are configured in netlify.toml. Production requires the existing private Drive workspace, authorized Apps Script deployment, and AEROVHYN_DRIVE_SECRET configured as a production-only secret.
 2. Open the deployed HTTPS site. Type admin and use the separately supplied password. Keep the credentials file private and give each intern only their own login.
 3. Open Team to change display names or reset intern passwords. Create a project and assign a task. Verify in a separate browser profile that the assigned intern sees it and another intern does not. Refresh after changes by others.
 4. Interns can post comments and delivery links and move work to In review. Admin marks tasks Done or returns them for changes. Updates are team-wide. Authors and admins can delete them. Project details are visible to admins, the selected lead and interns with tasks in that project. Each intern sees only their own tasks. Reassignment transfers the task's discussion to the new owner.
 
 ## Storage and access
 
-The Netlify Function stores a shared index and project catalog in workspace.json alongside versioned assignments/<username>/<version>.json files for each intern in the site’s workspace Blobs store. Git holds initial account hashes only. Existing accounts retain their settings. The new Vijay account is added automatically on upgrade. Keep the admin password safe. Each login replaces that account's previous session and expires after eight hours. Use separate browser profiles for simultaneous accounts.
+The authoritative encrypted workspace.json.enc snapshot is in the private Aerovhyn ERP Private 50dbb96a folder on Google Drive. Separate encrypted assignment files are created for each intern when their assignments change. Drive also contains encrypted media. GitHub holds application code and initial account hashes. Keep the admin password safe. Each login replaces that account's previous session and expires after eight hours. Use separate browser profiles for simultaneous accounts.
 
 Use a single trusted production site. Avoid untrusted deploy previews with access to site storage. Treat the JSON as confidential. Back up the index and referenced files privately before destructive changes. Deletions are permanent. The activity feed keeps 300 entries. The server reads the assignment files and replaces changed files using a conditional index update and is intended for a small team. Conflicting writes are rejected. Copy any unsaved text before refreshing.
 
@@ -33,6 +33,6 @@ Choose Updates → New update → Share with. Everyone publishes to the team. A 
 
 ### Drive media storage
 
-Images and videos display in the app. Tap a preview to open the full-screen viewer. PDFs and audio remain downloadable. New uploads use the Google Apps Script web app Aerovhyn ERP Media with the fixed DB folder. Drive contains only encrypted .enc files. Keep the workspace index private and backed up because it contains the per-file keys. Netlify Blobs stores JSON records and temporary authorization permits. Upload failures never fall back to Netlify file storage.
+Images and videos display in the app. Tap a preview to open the full-screen viewer. PDFs and audio remain downloadable. New uploads use the Google Apps Script web app Aerovhyn ERP Media with the fixed DB folder. Drive contains only encrypted .enc files. Keep the workspace index private and backed up because it contains the per-file keys. The server encrypts workspace JSON using AES-256-GCM and signs operations with a separately derived key. Keep the private folder restricted. Preserve the production secret because replacing or losing it makes the encrypted workspace unreadable.
 
-Every Drive call carries a random single-use token bound to a SHA-256 digest of the operation and encrypted payload. The Apps Script checks the token against the production drivePermit function before accessing the folder. Deleting an attachment moves its encrypted file to Google Drive Trash. Remote cleanup failures may leave encrypted orphans. Existing Netlify attachments can be migrated one by one through the admin-only migrateMedia action. It verifies the decrypted Drive copy before switching the database reference and removing the old file.
+The Apps Script checks HMAC signatures, timestamps and nonces. A script lock and a revision check protect against conflicting writes. Changes create versioned assignment snapshots, so historical copies can remain in Drive. Do not rename or duplicate the database folder. The media folder contains encrypted files only. Deleting an attachment moves its encrypted file to Drive Trash when cleanup succeeds.
