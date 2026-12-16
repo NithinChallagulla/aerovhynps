@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 export function mockDrive(get) {
-  process.env.AEROVHYN_DRIVE_URL="https://script.google.com/macros/s/mock/exec";
+  process.env.AEROVHYN_DRIVE_SECRET = "0".repeat(64);
   const drive = new Map();
   globalThis.fetch = async (url, opts) => {
     assert.match(url, /script.google.com/);
-    const { ticket, payload } = JSON.parse(opts.body);
-    const permit = await get("permits/" + ticket);
+    const { payload, signature } = JSON.parse(opts.body);
+    const signing = createHash("sha256")
+      .update("drive:" + process.env.AEROVHYN_DRIVE_SECRET)
+      .digest("hex");
     assert.equal(
-      permit.digest,
-      createHash("sha256").update(payload).digest("base64"),
+      signature,
+      createHmac("sha256", signing).update(payload).digest("base64"),
     );
     const { op, id, data } = JSON.parse(payload);
     if (op === "put") {
@@ -22,4 +24,3 @@ export function mockDrive(get) {
   };
   return drive;
 }
-

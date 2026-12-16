@@ -111,17 +111,7 @@ const privatePost = (
 assert(!privatePost.media.secret);
 assert.equal(privatePost.media.storage, "Drive");
 assert.equal(driveFiles.size, 1);
-await call(i, "migrateMedia", {}, 403);
-const old = db.data.privateUpdates[0].media;
-old.blob = "media/" + privatePost.id;
-files.set(old.blob, Buffer.from(driveFiles.get(old.drive), "base64"));
-driveFiles.delete(old.drive);
-delete old.drive;
-assert.deepEqual(await call(a, "migrateMedia"), {
-  remaining: 0,
-  verified: true,
-});
-assert(!files.has(old.blob));
+
 assert.equal((await call(j, "load")).updates[0].id, privatePost.id);
 assert(!(await call(a, "load")).updates.some((u) => u.id === privatePost.id));
 await call(v, "media", { id: privatePost.id }, 403);

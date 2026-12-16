@@ -1,4 +1,4 @@
-import {send} from "./drive.mjs";
+import { send } from "./drive.mjs";
 import * as webpush from "web-push";
 import {
   createHash,
@@ -20,8 +20,8 @@ const types = {
   "application/pdf": "pdf",
 };
 
-async function drive(store,op,id,bytes){
- return send(op,{id,data:bytes?.toString("base64")});
+async function drive(store, op, id, bytes) {
+  return send(op, { id, data: bytes?.toString("base64") });
 }
 export async function saveMedia(store, id, file) {
   if (!Object.hasOwn(types, file.type) || typeof file.data !== "string")
@@ -47,9 +47,7 @@ export async function saveMedia(store, id, file) {
   return media;
 }
 export async function readMedia(store, m) {
-  const body = m.drive
-    ? Buffer.from((await drive(store, "get", m.drive)).data, "base64")
-    : await store.get(m.blob, { type: "arrayBuffer" });
+  const body = Buffer.from((await drive(store, "get", m.drive)).data, "base64");
   const decrypt = createDecipheriv(
     "aes-256-gcm",
     Buffer.from(m.secret, "base64"),
@@ -75,7 +73,6 @@ export async function discard(store, m) {
   if (!m) return;
 
   if (m.drive) await drive(store, "delete", m.drive);
-  else await store.delete(m.blob);
 }
 export const keys = () => webpush.generateVAPIDKeys();
 export function validSub(s) {

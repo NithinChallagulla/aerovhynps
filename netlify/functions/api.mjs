@@ -6,7 +6,7 @@ import {
   validSub,
   keys,
 } from "../services.mjs";
-import { getStore } from "@netlify/blobs";
+
 import {
   randomBytes,
   randomUUID,
@@ -66,12 +66,8 @@ const stages = ["To do", "In progress", "Blocked", "In review", "Done"];
 const check = (ok, error = "Access denied", status = 403) => {
   if (!ok) throw { error, status };
 };
-import {driveStore} from "../drive.mjs";
-export default async req=>{
- const legacy=getStore({name:"workspace",consistency:"strong"});
- const old=await legacy.get("workspace.json",{type:"json"});
- return handle(req,old?.migrated?driveStore():legacy);
-};
+import { driveStore } from "../drive.mjs";
+export default (req) => handle(req, driveStore());
 export async function handle(req, store) {
   let cookie;
   const reply = (data, status = 200) =>
@@ -200,35 +196,6 @@ export async function handle(req, store) {
       );
     const visible = (u) => !u.to || u.to === id || u.by === id;
 
-    if (a === "migrateMedia") {
-      check(admin);
-      const pending = allPosts().filter((u) => u.media?.blob);
-      const post = pending[0];
-      if (!post) return reply({ remaining: 0 });
-      const original = post.media;
-      const data = Buffer.from(
-        await (await readMedia(store, original)).arrayBuffer(),
-      );
-      const moved = await saveMedia(store, post.id, {
-        type: original.type,
-        name: original.name,
-        data: data.toString("base64"),
-      });
-      const verified = Buffer.from(
-        await (await readMedia(store, moved)).arrayBuffer(),
-      );
-      check(data.equals(verified), "Drive verification failed", 409);
-      post.media = moved;
-      const saved = await store.setJSON("workspace.json", d, {
-        onlyIfMatch: record.etag,
-      });
-      if (!saved.modified) {
-        await discard(store, moved);
-        return reply({ error: "Workspace changed" }, 409);
-      }
-      await discard(store, original);
-      return reply({ remaining: pending.length - 1, verified: true });
-    }
     if (a === "media") {
       const post = allPosts().find((u) => u.id === b.id && visible(u));
       check(post?.media);

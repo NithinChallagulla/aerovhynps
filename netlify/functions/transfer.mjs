@@ -21,7 +21,7 @@ export default async function transfer(req){
  if(item.key===key||item.key.startsWith("permits/"))continue;
  if(!isDeepStrictEqual(copy.records[item.key],await legacy.get(item.key,{type:"json"})))return Response.json({error:"unverified"}, {status:409});
  }
- await Promise.all(blobs.filter(x=>x.key!==key).map(x=>legacy.delete(x.key)));
+ await Promise.all(blobs.map(x=>legacy.delete(x.key)));
  return Response.json({remaining:(await legacy.list()).blobs.length});
  }
  let phase="read";
@@ -50,3 +50,4 @@ export default async function transfer(req){
  return Response.json({verified:true,count:blobs.length,users:Object.keys(source.users).length,files:Object.keys(source.files).length});
  }catch(e){return Response.json({phase,error:e.message.slice(0,80)},{status:409})}
 }
+
