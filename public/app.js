@@ -32,7 +32,7 @@ const input = (name, title, value = "", type = "text", extra = "required") =>
 const area = (name, title, value = "") =>
   `<label>${title}<textarea maxlength="3000" name="${name}">${esc(value)}</textarea></label>`;
 const brand =
-  '<div class="brand"><img src="/aerovhyn.png" alt="Aerovhyn" width="1600" height="976"></div>';
+  '<div class="brand"><img src="/aerovhyn.png?v=small" alt="Aerovhyn" width="480" height="300"></div>';
 const date = (v) =>
   new Date(v).toLocaleString("en", {
     month: "short",
@@ -805,161 +805,6 @@ function pulse(tasks) {
     "</div>"
   );
 }
-// Redraw the landscape only on resize or pointer movement.
-function landscape(host) {
-  const canvas = document.createElement("canvas");
-  canvas.setAttribute("aria-hidden", "true");
-  host.prepend(canvas);
-  const ctx = canvas.getContext("2d"),
-    reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  let x = 0,
-    y = 0,
-    px = 0,
-    py = 0,
-    frameId = 0,
-    visible = true;
-  function schedule() {
-    if (!frameId && visible) frameId = requestAnimationFrame(frame);
-  }
-  host.onpointermove = (e) => {
-    if (reduce.matches || e.pointerType === "touch") return;
-    const b = host.getBoundingClientRect();
-    x = (e.clientX - b.left) / b.width - 0.5;
-    y = (e.clientY - b.top) / b.height - 0.5;
-    schedule();
-  };
-  host.onpointerleave = () => { x = y = 0; schedule(); };
-  const watch = new IntersectionObserver(([e]) => {
-    visible = e.isIntersecting;
-    if (visible) schedule();
-  });
-  watch.observe(host);
-  const resize = new ResizeObserver(() => {
-    if (!canvas.isConnected) { resize.disconnect(); watch.disconnect(); return; }
-    schedule();
-  });
-  resize.observe(host);
-  function frame() {
-    frameId = 0;
-    if (!canvas.isConnected) {
-      watch.disconnect();
-      resize.disconnect();
-      return;
-    }
-    if (!visible) return;
-    const w = host.clientWidth,
-      h = host.clientHeight,
-      r = Math.min(1.5, devicePixelRatio);
-    if (!w || !h) return;
-    const resized =
-      canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r);
-    if (resized) {
-      canvas.width = Math.round(w * r);
-      canvas.height = Math.round(h * r);
-    }
-    const t = 0;
-    px += (x - px) * 0.25;
-    py += (y - py) * 0.25;
-    ctx.setTransform(r, 0, 0, r, 0, 0);
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    ["#0c1231", "#293486", "#8567e6", "#ffab92"].forEach((c, i) =>
-      grad.addColorStop(i / 3, c),
-    );
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 1; i < 115; i++) {
-      ctx.fillStyle =
-        "rgba(255,255,255," + (0.5 + 0.35 * Math.sin(i + t)) + ")";
-      ctx.fillRect(
-        ((i * 193.67) % w) + px * 6,
-        (i * i * 13.3) % (h * 0.72),
-        1.45,
-        1.45,
-      );
-    }
-    const cx = w * 0.78 + px * 22,
-      cy = h * 0.56 + py * 17,
-      R = Math.min(w * 0.15, h * 0.27);
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffedb6";
-    ctx.shadowBlur = 45;
-    ctx.shadowColor = "#ffc692";
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    for (let i = 1; i <= 3; i++) {
-      ctx.beginPath();
-      ctx.ellipse(
-        cx,
-        cy,
-        R * (1.2 + i * 0.48),
-        R * (0.28 + i * 0.12),
-        -0.41,
-        0,
-        Math.PI * 2,
-      );
-      ctx.strokeStyle = "#ffffff59";
-      ctx.stroke();
-      const a = t * 0.26 + i * 2;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-0.41);
-      ctx.beginPath();
-      ctx.arc(
-        R * (1.2 + i * 0.48) * Math.cos(a),
-        R * (0.28 + i * 0.12) * Math.sin(a),
-        3,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fillStyle = "#e4ff9c";
-      ctx.fill();
-      ctx.restore();
-    }
-    for (let j = 0; j < 6; j++) {
-      ctx.beginPath();
-      ctx.moveTo(0, h);
-      for (let u = 0; u <= w + 6; u += 6) {
-        const z = (u / w) * 9 + j * 5 + t * 0.028 * (j + 1) + px * 0.12 * j;
-        const v =
-          h *
-            (0.68 +
-              j * 0.059 +
-              0.084 * Math.sin(z) +
-              0.031 * Math.cos(3 * z) +
-              0.014 * Math.sin(7 * z)) +
-          py * j * 3;
-        ctx.lineTo(u, v);
-      }
-      ctx.lineTo(w, h);
-      ctx.closePath();
-      ctx.fillStyle = [
-        "#7363c8",
-        "#5148ac",
-        "#393790",
-        "#25276c",
-        "#191e50",
-        "#101532",
-      ][j];
-      ctx.fill();
-      ctx.strokeStyle = "#c2bdff50";
-      ctx.stroke();
-    }
-    const shade = ctx.createLinearGradient(0, 0, w, 0);
-    shade.addColorStop(0, "#0a1335eb");
-    shade.addColorStop(0.65, "#10133a00");
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, 0, w, h);
-    if (!reduce.matches && (Math.abs(x - px) > 0.005 || Math.abs(y - py) > 0.005))
-      schedule();
-  }
-  schedule();
-}
-new MutationObserver(() => {
-  const host = $(".scene, .login section");
-  if (host && !host.querySelector("canvas")) landscape(host);
-}).observe(app, { childList: true });
-
 const mediaURLs = new Set();
 const viewer = document.createElement("dialog");
 viewer.className = "viewer";
@@ -974,12 +819,16 @@ function releasePreviews() {
   mediaURLs.clear();
 }
 const previewCache = new Map();
-let previewGeneration = 0;
+let previewGeneration = 0, previewTail = Promise.resolve();
 async function previewURL(id, media) {
   if (media.multipart) return streamURL(id, media);
   if (previewCache.has(id)) return previewCache.get(id);
   const generation = previewGeneration;
-  const request = requestData("media", { id }).then(blob => {
+  // Avoid starting a burst of Drive requests when opening a busy chat.
+  const request = previewTail.catch(() => {}).then(() => {
+    if (generation !== previewGeneration) throw Error("Session ended");
+    return requestData("media", { id });
+  }).then(blob => {
     if (generation !== previewGeneration) throw Error("Session ended");
     const url = URL.createObjectURL(blob);
     mediaURLs.add(url);
@@ -988,6 +837,7 @@ async function previewURL(id, media) {
     if (previewCache.get(id) === request) previewCache.delete(id);
     throw error;
   });
+  previewTail = request;
   previewCache.set(id, request);
   // Bound memory use while keeping previews stable across navigation and saves.
   if (previewCache.size > 32) {
@@ -999,6 +849,7 @@ async function previewURL(id, media) {
   return request;
 }
 function thumb(u) {
+  if (page === "Overview") return btn("preview", "View attachment", "file", u.id);
   return btn("preview", "Loading preview…", "preview", u.id);
 }
 const observer = new IntersectionObserver(
@@ -1009,9 +860,17 @@ const observer = new IntersectionObserver(
         loadPreview(entry.target);
       }
   },
-  { rootMargin: "150px" },
+  { rootMargin: "0px" },
 );
-async function loadPreview(button) {
+const previewLoads = new WeakMap();
+function loadPreview(button) {
+  if (!previewLoads.has(button)) {
+    const work = fetchPreview(button).finally(() => previewLoads.delete(button));
+    previewLoads.set(button, work);
+  }
+  return previewLoads.get(button);
+}
+async function fetchPreview(button) {
   if (button.dataset.busy) return;
   button.dataset.busy = "1";
   const id = button.dataset.id;
@@ -1021,6 +880,7 @@ async function loadPreview(button) {
     const url = await previewURL(id, media);
     if (!button.isConnected) return;
     const item = document.createElement(video ? "video" : "img");
+    button.className = "preview";
     const label = d.updates.find((u) => u.id === id).media.name;
     button.setAttribute("aria-label", "Open " + label);
     if (video) {
@@ -1040,9 +900,10 @@ async function loadPreview(button) {
     delete button.dataset.busy;
   }
 }
-function viewMedia(button, id) {
-  if (!button.dataset.url) return loadPreview(button);
-  const video = !!button.querySelector("video");
+async function viewMedia(button, id) {
+  if (!button.dataset.url) await loadPreview(button);
+  if (!button.dataset.url || !button.isConnected) return;
+  const video = d.updates.find(u => u.id === id)?.media?.type.startsWith("video/");
   const item = document.createElement(video ? "video" : "img");
   if (video) {
     item.controls = true;

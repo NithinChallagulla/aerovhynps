@@ -290,15 +290,7 @@ output {
   border-radius: 0;
   padding: 6vw;
   gap: 16vh;
-  background:
-    radial-gradient(circle at 75% 80%, #d3ff9f 0 9%, transparent 9.2%),
-    repeating-radial-gradient(
-      ellipse at 105% 140%,
-      transparent 0 18px,
-      #999afa50 19px 20px,
-      transparent 21px 32px
-    ),
-    linear-gradient(145deg, #101936 28%, #5347ce);
+  background: #151d37;
 }
 .login h1 {
   font-size: clamp(32px, 4vw, 70px);
@@ -388,18 +380,10 @@ aside {
 .login section,
 .scene {
   position: relative;
-  isolation: isolate;
   overflow: hidden;
   color: white;
   background: #111735;
   border: 0;
-}
-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: -1;
 }
 .login section {
   gap: 14vh;
@@ -428,7 +412,6 @@ button:focus-visible {
 .login section p,
 .scene p {
   color: #f3f3ff;
-  text-shadow: 0 1px 4px #121835;
 }
 .scene {
   padding: 28px 32px;
@@ -471,23 +454,6 @@ button:focus-visible {
   fill: none;
   stroke: currentColor;
   stroke-width: 5;
-}
-.stat,
-.day,
-.primary,
-.scene button,
-.grid section {
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-}
-.stat:hover,
-.day:hover,
-.primary:hover,
-.scene button:hover,
-.grid section:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 10px 26px #10143215;
 }
 .pulse {
   display: flex;
