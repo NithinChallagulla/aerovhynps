@@ -33,38 +33,6 @@ const area = (name, title, value = "") =>
   `<label>${title}<textarea maxlength="3000" name="${name}">${esc(value)}</textarea></label>`;
 const brand =
   '<div class="brand"><img src="/aerovhyn.png" alt="Aerovhyn" width="1600" height="976"></div>';
-const sculpture = (kind = "cube") =>
-  `<span class="sculpture ${kind}" aria-hidden="true"><span class="sculpt-orbit"></span><span class="sculpt-body"><span class="face front"></span><span class="face back"></span><span class="face right"></span><span class="face left"></span><span class="face top"></span><span class="face bottom"></span></span></span>`;
-// Update depth at most once per frame, and only for fine-pointer devices.
-const depthPointer = matchMedia("(hover: hover) and (pointer: fine)");
-const depthMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const depthSelector = ".stat, .project-card, .team-card, .scene, .heading-group, .login section";
-let depthHost, depthFrame = 0, depthPoint;
-function resetDepth() {
-  if (depthHost) {
-    depthHost.style.removeProperty("--tilt-x");
-    depthHost.style.removeProperty("--tilt-y");
-    depthHost = null;
-  }
-}
-document.addEventListener("pointermove", event => {
-  if (!depthPointer.matches || depthMotion.matches) return;
-  const host = event.target.closest(depthSelector);
-  if (host !== depthHost) { resetDepth(); depthHost = host; }
-  if (!host) return;
-  depthPoint = [event.clientX, event.clientY];
-  if (!depthFrame) depthFrame = requestAnimationFrame(() => {
-    depthFrame = 0;
-    if (!depthHost?.isConnected) { resetDepth(); return; }
-    const rect = depthHost.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    depthHost.style.setProperty("--tilt-x", ((depthPoint[0] - rect.left) / rect.width - .5).toFixed(2));
-    depthHost.style.setProperty("--tilt-y", ((depthPoint[1] - rect.top) / rect.height - .5).toFixed(2));
-  });
-}, { passive: true });
-document.addEventListener("pointerout", event => {
-  if (depthHost && !depthHost.contains(event.relatedTarget)) resetDepth();
-}, { passive: true });
 const date = (v) =>
   new Date(v).toLocaleString("en", {
     month: "short",
@@ -135,7 +103,6 @@ function setup() {
   app.innerHTML =
     '<main class="login"><section>' +
     brand +
-    sculpture("login-sculpture") +
     '<h1>Secure your account</h1></section><form data-form="password"><h2>Set your private password</h2><p>Please reset your password to continue. Enter the temporary password you just used and choose a new one.</p>' +
     passwordFields() +
     btn("logout", "Sign out", "quiet") +
@@ -208,7 +175,7 @@ async function api(action, b = {}, quiet = false) {
   }
 }
 function login() {
-  app.innerHTML = `<main class="login"><section>${brand}${sculpture("login-sculpture")}<div><h1>Your workspace.</h1><p>Plan your day. Track projects. Share progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password", 'required autocomplete="current-password"')}<div id="loginError" role="alert"></div><button class="primary">Sign in &nbsp; →</button>${installButton()}</form></main>`;
+  app.innerHTML = `<main class="login"><section>${brand}<div><h1>Your workspace.</h1><p>Plan your day. Track projects. Share progress.</p></div></section><form data-form="login"><h1>Welcome back</h1><p>Sign in to your workspace</p>${input("user", "Username", "", "text", 'required autocomplete="username" autocapitalize="none"')}${input("password", "Password", "", "password", 'required autocomplete="current-password"')}<div id="loginError" role="alert"></div><button class="primary">Sign in &nbsp; →</button>${installButton()}</form></main>`;
 }
 const empty = (s) => '<p class="empty">' + s + "</p>";
 const installButton = () =>
@@ -285,7 +252,7 @@ function render() {
         .map((p) => {
           const list = tasks.filter((t) => t.project === p.id),
             n = list.filter((t) => t.stage === "Done").length;
-          return `<section class="project-card">${sculpture("card-sculpture")}<h2>${esc(p.title)}</h2><p class="copy">${esc(p.description)}</p><small>${n} of ${list.length} ${admin ? "" : "personal "}tasks complete</small><progress value="${n}" max="${list.length || 1}"></progress>${btn("view", "Tasks →", "", p.id)}${admin ? btn("project", "Edit", "quiet", p.id) + btn("projects", "Delete", "quiet", p.id) : ""}</section>`;
+          return `<section><h2>${esc(p.title)}</h2><p class="copy">${esc(p.description)}</p><small>${n} of ${list.length} ${admin ? "" : "personal "}tasks complete</small><progress value="${n}" max="${list.length || 1}"></progress>${btn("view", "Tasks →", "", p.id)}${admin ? btn("project", "Edit", "quiet", p.id) + btn("projects", "Delete", "quiet", p.id) : ""}</section>`;
         })
         .join("") || empty("No projects yet.")) +
       "</div>";
@@ -295,7 +262,7 @@ function render() {
       interns()
         .map(
           ([k, v]) =>
-            `<section class="team-card"><span class="avatar-depth" aria-hidden="true">${esc(v[0])}</span><small>${k}</small><h2>${esc(v)}</h2><p>${tasks.filter((t) => t.owner === k && t.stage !== "Done").length} open tasks</p>${btn("person", "Manage account", "", k)}</section>`,
+            `<section><small>${k}</small><h2>${esc(v)}</h2><p>${tasks.filter((t) => t.owner === k && t.stage !== "Done").length} open tasks</p>${btn("person", "Manage account", "", k)}</section>`,
         )
         .join("") +
       "</div>";
@@ -315,7 +282,7 @@ function render() {
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div class="heading-group">${sculpture("heading-sculpture" + (["Chats", "Activity"].includes(page) ? " orb" : ""))}<div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div></div><div>${installButton()}${btn("alerts", d.alerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", d.alerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
   if (page === "Tasks") filter();
   document.querySelectorAll(".preview").forEach((el) => observer.observe(el));
 }
@@ -781,7 +748,7 @@ function ring(n, total) {
   return `<svg class="ring" viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="20" opacity=".13"/><circle cx="25" cy="25" r="20" pathLength="100" stroke-dasharray="${pct} 100"/></svg>`;
 }
 function panorama(tasks, done) {
-  return `<section class="scene">${sculpture("hero-sculpture")}<div><small>${admin ? "TEAM" : "PERSONAL"} PROGRESS</small><h2>${tasks.length ? Math.round((100 * done) / tasks.length) + "% complete" : admin ? "Ready for your first project?" : "Welcome, " + esc(d.id[0].toUpperCase() + d.id.slice(1))}</h2><p>${done} of ${tasks.length} tasks completed · ${d.projects.length} projects</p>${admin ? btn("project", "+ New project") : btn("update", "+ Daily check-in")}</div></section>`;
+  return `<section class="scene"><div><small>${admin ? "TEAM" : "PERSONAL"} PROGRESS</small><h2>${tasks.length ? Math.round((100 * done) / tasks.length) + "% complete" : admin ? "Ready for your first project?" : "Welcome, " + esc(d.id[0].toUpperCase() + d.id.slice(1))}</h2><p>${done} of ${tasks.length} tasks completed · ${d.projects.length} projects</p>${admin ? btn("project", "+ New project") : btn("update", "+ Daily check-in")}</div></section>`;
 }
 function pulse(tasks) {
   const days = Array.from({ length: 7 }, (_, i) => {
@@ -865,10 +832,10 @@ function landscape(host) {
       return;
     }
     requestAnimationFrame(frame);
-    if (!visible || ms - last < 80) return;
+    if (!visible || ms - last < 40) return;
     const w = host.clientWidth,
       h = host.clientHeight,
-      r = Math.min(1.5, devicePixelRatio);
+      r = Math.min(2, devicePixelRatio);
     if (!w || !h) return;
     const resized =
       canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r);
