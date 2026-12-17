@@ -109,6 +109,7 @@ export async function handle(req, store, context) {
       status,
       headers: {
         "Cache-Control": "no-store",
+        "X-Aerovhyn-Session-Version": "1",
         ...(cookie ? { "Set-Cookie": cookie } : {}),
       },
     });
