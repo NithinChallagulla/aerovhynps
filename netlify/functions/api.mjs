@@ -14,9 +14,40 @@ import {
   timingSafeEqual,
   scryptSync,
   createHash,
+  createHmac,
 } from "node:crypto";
 import initial from "../users.json" with { type: "json" };
 const hash = (s) => createHash("sha256").update(s).digest("hex");
+// Sessions are signed with the server secret and the current password verifier.
+// Changing the password or session epoch invalidates previously issued cookies.
+function sessionSignature(payload, user) {
+  const secret = process.env.AEROVHYN_DRIVE_SECRET;
+  if (!secret || secret.length !== 64) throw Error("Missing production secret");
+  return createHmac("sha256", hash("session:" + secret + ":" + user.verifier))
+    .update(payload + ":" + (user.sessionEpoch ?? 0)).digest("hex");
+}
+function sessionToken(id, user, age) {
+  const payload = Buffer.from(JSON.stringify({
+    id, exp: Date.now() + age * 1000, nonce: randomBytes(12).toString("hex"),
+  })).toString("base64url");
+  return "v1." + payload + "." + sessionSignature(payload, user);
+}
+function sessionUser(token, users) {
+  if (!token) return;
+  if (!token.startsWith("v1.")) {
+    // Accept existing sessions until they expire or are explicitly revoked.
+    return Object.keys(users).find(k => users[k].auth === hash(token) && users[k].expiry > Date.now());
+  }
+  try {
+    const [, payload, signature] = token.split(".");
+    if (!payload || !/^[a-f0-9]{64}$/.test(signature ?? "")) return;
+    const { id, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
+    if (typeof id !== "string" || !Object.hasOwn(users, id) ||
+        !Number.isFinite(exp) || exp <= Date.now()) return;
+    const expected = sessionSignature(payload, users[id]);
+    if (timingSafeEqual(Buffer.from(signature, "hex"), Buffer.from(expected, "hex"))) return id;
+  } catch {}
+}
 
 const derive = (password, salt, strong) =>
   scryptSync(
@@ -145,11 +176,8 @@ export async function handle(req, store, context) {
     const users = d.users,
       token = req.headers
         .get("cookie")
-        ?.match(/(?:^|; *)__Host-av=([a-f0-9]+)/)?.[1];
-    let id = Object.keys(users).find(
-      (k) =>
-        token && users[k].auth === hash(token) && users[k].expiry > Date.now(),
-    );
+        ?.match(/(?:^|; *)__Host-av=([A-Za-z0-9._-]+)/)?.[1];
+    let id = sessionUser(token, users);
     if (b.action === "session" && (!id || users[id].disabled))
       return reply({ signedOut: true });
     const setCookie = (v, age) =>
@@ -160,11 +188,8 @@ export async function handle(req, store, context) {
         age);
 
     const issue = () => {
-      const secret = randomBytes(32).toString("hex");
       const age = users[id].pending ? 900 : 28800;
-      users[id].auth = hash(secret);
-      users[id].expiry = Date.now() + age * 1000;
-      setCookie(secret, age);
+      setCookie(sessionToken(id, users[id], age), age);
     };
     if (a === "login") id = String(b.user).trim().toLowerCase();
     if (a === "login" || a === "password") {
@@ -335,7 +360,10 @@ export async function handle(req, store, context) {
         d.projects = [];
         d.updates = [];
         d.history = [];
-        for (const member of members) delete users[member].auth;
+        for (const member of members) {
+          delete users[member].auth;
+          users[member].sessionEpoch = (users[member].sessionEpoch ?? 0) + 1;
+        }
       } else if (a === "update") {
         const to = b.to ?? "";
         check(
@@ -391,7 +419,10 @@ export async function handle(req, store, context) {
           let u = users[b.user];
           u.name = field("name", 50);
           u.disabled = !!b.disabled;
-          if (u.disabled) delete u.auth;
+          if (u.disabled) {
+            delete u.auth;
+            u.sessionEpoch = (u.sessionEpoch ?? 0) + 1;
+          }
           if (b.password) replacePassword(u, b.password, true);
           label = "Updated " + b.user;
         } else if (a === "project") {
@@ -474,9 +505,10 @@ export async function handle(req, store, context) {
     if (a === "logout") {
       delete users[id].push;
       delete users[id].auth;
+      users[id].sessionEpoch = (users[id].sessionEpoch ?? 0) + 1;
       setCookie("", 0);
     }
-    if (a !== "load") {
+    if (a !== "load" && a !== "login") {
       // Commit immutable assignment files together via one conditional index write.
       const files = { ...d.files },
         created = [],

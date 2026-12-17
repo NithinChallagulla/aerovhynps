@@ -200,8 +200,13 @@ for (const k of ["tasks", "projects", "history", "updates"])
 assert.equal(files.get(db.data.launchBackup).tasks.length, 1);
 await call(a, "launchReset", reset, 403);
 await call(j, "load", {}, 401);
+const beforeLogin = version;
+const secondAdminSession = await call("", "login", { user: "admin", password: passwords.admin });
+assert.equal(version, beforeLogin, "Successful sign-in must not write to Drive");
+await call(secondAdminSession.replace(/([a-f0-9])(?=;)/, c => c === "0" ? "1" : "0"), "load", {}, 401);
 await call(a, "logout");
 await call(a, "load", {}, 401);
+await call(secondAdminSession, "load", {}, 401);
 
 db.data.tasks = files.get(db.data.launchBackup).tasks;
 delete db.data.files;
