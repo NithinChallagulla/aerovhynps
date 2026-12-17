@@ -70,8 +70,8 @@ const check = (ok, error = "Access denied", status = 403) => {
   if (!ok) throw { error, status };
 };
 import { driveStore } from "../drive.mjs";
-export default (req) => handle(req, driveStore());
-export async function handle(req, store) {
+export default (req, context) => handle(req, driveStore(), context);
+export async function handle(req, store, context) {
   let cookie;
   const reply = (data, status = 200) =>
     Response.json(data, {
@@ -509,11 +509,17 @@ export async function handle(req, store) {
         return reply({ error: "Concurrent update. Refresh and retry." }, 409);
       }
     }
-    if (label) await deliver(d, targets, id, topic);
+    const followUp = [];
+    if (label) followUp.push(deliver(d, targets, id, topic));
     if (deletedMedia)
-      await discard(store, deletedMedia).catch(() =>
+      followUp.push(discard(store, deletedMedia).catch(() =>
         console.warn("Media cleanup failed"),
-      );
+      ));
+    if (followUp.length) {
+      const work = Promise.allSettled(followUp);
+      if (context?.waitUntil) context.waitUntil(work);
+      else await work;
+    }
     if (a === "logout") return reply({});
     if (users[id].pending) return reply({pending:true,id,isAdmin:admin});
     return reply({

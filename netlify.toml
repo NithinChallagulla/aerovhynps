@@ -8,8 +8,19 @@ for="/*"
 [headers.values]
 X-Content-Type-Options="nosniff"
 Strict-Transport-Security="max-age=31536000"
-Cache-Control="no-store"
 Permissions-Policy="camera=(), microphone=(), geolocation=()"
 X-Frame-Options="DENY"
 Referrer-Policy="no-referrer"
 Content-Security-Policy="default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; form-action 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+[[headers]]
+for="/app.js"
+[headers.values]
+Cache-Control="public, max-age=3600"
+[[headers]]
+for="/styles.css"
+[headers.values]
+Cache-Control="public, max-age=3600"
+[[headers]]
+for="/aerovhyn.png"
+[headers.values]
+Cache-Control="public, max-age=3600"

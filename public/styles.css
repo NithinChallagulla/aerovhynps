@@ -759,3 +759,17 @@ button:disabled {
 body:has(.viewer[open]) {
   overflow: hidden;
 }
+.save-indicator {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  right: 18px;
+  z-index: 20;
+  padding: 10px 16px;
+  border-radius: 24px;
+  color: white;
+  background: #27345b;
+  box-shadow: 0 4px 18px #101a3833;
+  font-size: 14px;
+  pointer-events: none;
+}
+.save-indicator[hidden] { display: none; }

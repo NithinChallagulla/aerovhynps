@@ -54,7 +54,9 @@ async function login(user) {
     await call(token, "password", { password, next: "001122" }, 400);
     return token;
   }
-  assert.deepEqual(await call(token, "load"), { pending: true });
+  const pending = await call(token, "load");
+  assert.equal(pending.pending, true);
+  assert.equal(pending.id, user);
   await call(token, "update", { text: "blocked" }, 403);
   await call(token, "password", { password, next: "short" }, 400);
   const next = user === "taran" ? "001122" : "Unique long test phrase " + user;
@@ -180,7 +182,7 @@ const tmp = await call("", "login", {
   user: "vijay",
   password: "Testing temporary password",
 });
-assert.deepEqual(await call(tmp, "load"), { pending: true });
+assert.equal((await call(tmp, "load")).pending, true);
 await call(tmp, "logout");
 for (let n = 0; n < 5; n++)
   await call("", "login", { user: "vijay", password: "wrong" }, 401);

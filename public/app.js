@@ -105,11 +105,23 @@ function setup() {
     btn("logout", "Sign out", "quiet") +
     "</form></main>";
 }
-let busy = false;
+let busy = false, modalVersion = 0;
+const saveIndicator = document.createElement("div");
+saveIndicator.className = "save-indicator";
+saveIndicator.setAttribute("role", "status");
+saveIndicator.hidden = true;
+document.body.append(saveIndicator);
+function saving(message) {
+  saveIndicator.textContent = message || "";
+  saveIndicator.hidden = !message;
+}
 async function api(action, b = {}) {
-  if (busy) return;
+  if (busy) { notify("Please wait for the current save to finish."); return false; }
+  const opening = modalVersion;
   try {
     busy = true;
+    if (action !== "session")
+      saving(action === "load" ? "Refreshing…" : action === "login" ? "Signing in…" : "Saving changes…");
     const res = await fetch("/.netlify/functions/api", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -123,7 +135,7 @@ async function api(action, b = {}) {
       f.elements.password.value = "";
       f.elements.password.focus();
       $("#loginError").textContent = data.error;
-      return;
+      return false;
     }
     if (
       data.signedOut ||
@@ -136,20 +148,23 @@ async function api(action, b = {}) {
       modal.close();
       login();
 
-      return;
+      return res.ok;
     }
-    if (!res.ok) return notify(data.error);
+    if (!res.ok) { notify(data.error || "Save failed"); return false; }
     if (data.cleanup) void removeParts(data.cleanup);
     d = data;
     admin = d.isAdmin || d.id === "admin";
-    modal.close();
-    if (d.pending) return setup();
+    if (modalVersion === opening) modal.close();
+    if (d.pending) { setup(); return true; }
     render();
     if (action === "password") notify("Password changed successfully");
+    return true;
   } catch {
     notify("Cannot reach workspace. Check your connection and retry.");
+    return false;
   } finally {
     busy = false;
+    saving("");
   }
 }
 function login() {
@@ -178,7 +193,7 @@ const sorted = () =>
       a.due.localeCompare(b.due),
   );
 function render() {
-  releasePreviews();
+  observer.disconnect();
   const pages = [
     "Overview",
     "Tasks",
@@ -296,6 +311,7 @@ document.oninput = (e) => {
 const form = (a, id, fields, label = "Save") =>
   `<form data-form="${a}" data-id="${id}">${fields}<button class="primary">${label}</button></form>`;
 function show(title, body) {
+  modalVersion++;
   if ($("dialog output")) document.body.append($("dialog output"));
   modal.innerHTML =
     "<header><h2>" +
@@ -306,6 +322,32 @@ function show(title, body) {
     body;
   modal.showModal();
 }
+// Display changes immediately and restore the previous view if the save fails.
+async function optimistic(action, payload, apply) {
+  if (busy || !d?.tasks) { notify("Please wait for the current save to finish."); return; }
+  const before = structuredClone(d);
+  const html = modal.open ? modal.innerHTML : "";
+  const values = modal.open && modal.querySelector("form")
+    ? Object.fromEntries(new FormData(modal.querySelector("form"))) : {};
+  apply();
+  modal.close();
+  render();
+  const ok = await api(action, payload);
+  if (!ok && d?.id === before.id) {
+    d = before;
+    render();
+    if (html && !modal.open) {
+      modal.innerHTML = html;
+      for (const [key, value] of Object.entries(values)) {
+        const el = modal.querySelector("form")?.elements.namedItem(key);
+        if (el && el.type !== "file") el.value = value;
+      }
+      modalVersion++;
+      modal.showModal();
+    }
+  }
+}
+const localEntry = () => ({ id: "local-" + crypto.randomUUID(), by: d.id, time: new Date().toISOString() });
 document.onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target;
@@ -321,6 +363,11 @@ document.onsubmit = async (e) => {
       return notify("Add a message or attachment");
     const payload = { text: f.elements.text.value, to: f.elements.to.value };
     const send = f.querySelector(".primary");
+    if (!file) {
+      return optimistic("update", payload, () => {
+        d.updates.unshift({ ...localEntry(), text: payload.text, to: payload.to });
+      });
+    }
     send.disabled = true;
     send.textContent = "Sending…";
     try {
@@ -344,10 +391,28 @@ document.onsubmit = async (e) => {
     }
     return;
   }
-  api(f.dataset.form, {
-    id: f.dataset.id,
-    ...Object.fromEntries(new FormData(f)),
-  });
+  const action = f.dataset.form;
+  const payload = { id: f.dataset.id, ...Object.fromEntries(new FormData(f)) };
+  if (["stage", "comment"].includes(action) && d?.tasks) {
+    const task = d.tasks.find(t => t.id === payload.id);
+    if (task) return optimistic(action, payload, () => {
+      if (action === "stage") task.stage = payload.stage;
+      else task.comments.push({ ...localEntry(), text: payload.text });
+    });
+  }
+  if (["task", "project"].includes(action) && d?.tasks) {
+    return optimistic(action, payload, () => {
+      const list = action === "task" ? d.tasks : d.projects;
+      const { id, ...fields } = payload;
+      const existing = list.find(item => item.id === id);
+      if (existing) Object.assign(existing, fields);
+      else list.unshift({
+        ...localEntry(), ...fields,
+        ...(action === "task" ? { stage: "To do", comments: [] } : {}),
+      });
+    });
+  }
+  api(action, payload);
 };
 document.onclick = (e) => {
   const el = e.target.closest("[data-action]");
@@ -378,7 +443,9 @@ document.onclick = (e) => {
     case "projects":
     case "updates":
       if (confirm("Permanently delete this item?"))
-        api("remove", { kind: a, id });
+        optimistic("remove", { kind: a, id }, () => {
+          d[a] = d[a].filter(item => item.id !== id);
+        });
       return;
     case "detail":
       return show(
@@ -815,10 +882,37 @@ viewer.className = "viewer";
 document.body.append(viewer);
 viewer.onclose = () => viewer.replaceChildren();
 function releasePreviews() {
+  previewGeneration++;
+  previewCache.clear();
   observer.disconnect();
   viewer.close();
   for (const url of mediaURLs) URL.revokeObjectURL(url);
   mediaURLs.clear();
+}
+const previewCache = new Map();
+let previewGeneration = 0;
+async function previewURL(id, media) {
+  if (media.multipart) return streamURL(id, media);
+  if (previewCache.has(id)) return previewCache.get(id);
+  const generation = previewGeneration;
+  const request = requestData("media", { id }).then(blob => {
+    if (generation !== previewGeneration) throw Error("Session ended");
+    const url = URL.createObjectURL(blob);
+    mediaURLs.add(url);
+    return url;
+  }).catch(error => {
+    if (previewCache.get(id) === request) previewCache.delete(id);
+    throw error;
+  });
+  previewCache.set(id, request);
+  // Bound memory use while keeping previews stable across navigation and saves.
+  if (previewCache.size > 32) {
+    const oldest = previewCache.keys().next().value;
+    const previous = previewCache.get(oldest);
+    previewCache.delete(oldest);
+    previous.then(url => { URL.revokeObjectURL(url); mediaURLs.delete(url); }).catch(() => {});
+  }
+  return request;
 }
 function thumb(u) {
   return btn("preview", "Loading preview…", "preview", u.id);
@@ -840,11 +934,8 @@ async function loadPreview(button) {
   try {
     const media = d.updates.find((u) => u.id === id).media;
     const video = media.type.startsWith("video/");
-    const stream = media.multipart ? await streamURL(id, media) : null;
-    const blob = stream ? null : await requestData("media", { id });
+    const url = await previewURL(id, media);
     if (!button.isConnected) return;
-    const url = stream || URL.createObjectURL(blob);
-    if (blob) mediaURLs.add(url);
     const item = document.createElement(video ? "video" : "img");
     const label = d.updates.find((u) => u.id === id).media.name;
     button.setAttribute("aria-label", "Open " + label);
