@@ -62,6 +62,9 @@ modal.onclose = () => {
 
 const tabs = new BroadcastChannel("av-session");
 function clearView() {
+  saveQueue.length = 0;
+  failedSaves.length = 0;
+  queueBase = undefined;
   releasePreviews();
   d = null;
   admin = false;
@@ -115,12 +118,12 @@ function saving(message) {
   saveIndicator.textContent = message || "";
   saveIndicator.hidden = !message;
 }
-async function api(action, b = {}) {
+async function api(action, b = {}, quiet = false) {
   if (busy) { notify("Please wait for the current save to finish."); return false; }
   const opening = modalVersion;
   try {
     busy = true;
-    if (action !== "session")
+    if (!quiet && action !== "session")
       saving(action === "load" ? "Refreshing…" : action === "login" ? "Signing in…" : "Saving changes…");
     const res = await fetch("/.netlify/functions/api", {
       method: "POST",
@@ -154,6 +157,7 @@ async function api(action, b = {}) {
     if (data.cleanup) void removeParts(data.cleanup);
     d = data;
     admin = d.isAdmin || d.id === "admin";
+    if (quiet) return true;
     if (modalVersion === opening) modal.close();
     if (d.pending) { setup(); return true; }
     render();
@@ -164,7 +168,10 @@ async function api(action, b = {}) {
     return false;
   } finally {
     busy = false;
-    saving("");
+    if (!quiet) {
+      if (saveQueue.length || failedSaves.length) queueStatus();
+      else saving("");
+    }
   }
 }
 function login() {
@@ -322,30 +329,84 @@ function show(title, body) {
     body;
   modal.showModal();
 }
-// Display changes immediately and restore the previous view if the save fails.
-async function optimistic(action, payload, apply) {
-  if (busy || !d?.tasks) { notify("Please wait for the current save to finish."); return; }
-  const before = structuredClone(d);
-  const html = modal.open ? modal.innerHTML : "";
+// Keep edits responsive while serializing durable Drive commits.
+const saveQueue = [], failedSaves = [];
+let queueBase, draining = false;
+window.addEventListener("beforeunload", event => {
+  if (saveQueue.length || failedSaves.length) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+function queueStatus() {
+  if (saveQueue.length) saving("Saving " + saveQueue.length + " change(s)…");
+  else if (failedSaves.length) {
+    saveIndicator.hidden = false;
+    saveIndicator.replaceChildren();
+    const button = document.createElement("button");
+    button.textContent = "Review failed save (" + failedSaves.length + ")";
+    button.onclick = reviewFailed;
+    saveIndicator.append(button);
+  } else saving("");
+}
+function reviewFailed() {
+  const item = failedSaves.shift();
+  if (!item) return;
+  queueStatus();
+  if (item.html) {
+    modalVersion++;
+    modal.innerHTML = item.html;
+    const f = modal.querySelector("form");
+    for (const [key, value] of Object.entries(item.values)) {
+      const el = f?.elements.namedItem(key);
+      if (el && el.type !== "file") el.value = value;
+    }
+    if (!modal.open) modal.showModal();
+  } else if (confirm("Retry this failed change?")) {
+    optimistic(item.action, item.payload, item.apply);
+  }
+}
+async function drainSaves() {
+  if (draining) return;
+  draining = true;
+  try {
+    while (saveQueue.length && d?.id === queueBase?.id) {
+      const item = saveQueue[0];
+      const ok = await api(item.action, item.payload, true);
+      if (!d?.tasks || d.id !== queueBase?.id) break;
+      if (ok) queueBase = structuredClone(d);
+      else {
+        failedSaves.push(item);
+        // Refresh the authoritative revision before sending the next edit.
+        const refreshed = await api("load", {}, true);
+        if (!d?.tasks || d.id !== queueBase?.id) break;
+        if (refreshed) queueBase = structuredClone(d);
+      }
+      saveQueue.shift();
+      d = structuredClone(queueBase);
+      for (const pending of saveQueue) pending.apply(d);
+      render();
+      queueStatus();
+    }
+  } finally {
+    draining = false;
+    if (!d?.tasks) { saveQueue.length = 0; failedSaves.length = 0; }
+    queueBase = undefined;
+    queueStatus();
+  }
+}
+function optimistic(action, payload, apply) {
+  if ((!draining && busy) || !d?.tasks) { notify("Please wait for the current request."); return; }
+  if (!saveQueue.length) queueBase = structuredClone(d);
+  const html = action !== "remove" && modal.open ? modal.innerHTML : "";
   const values = modal.open && modal.querySelector("form")
     ? Object.fromEntries(new FormData(modal.querySelector("form"))) : {};
-  apply();
+  saveQueue.push({ action, payload, apply, html, values });
+  apply(d);
   modal.close();
   render();
-  const ok = await api(action, payload);
-  if (!ok && d?.id === before.id) {
-    d = before;
-    render();
-    if (html && !modal.open) {
-      modal.innerHTML = html;
-      for (const [key, value] of Object.entries(values)) {
-        const el = modal.querySelector("form")?.elements.namedItem(key);
-        if (el && el.type !== "file") el.value = value;
-      }
-      modalVersion++;
-      modal.showModal();
-    }
-  }
+  queueStatus();
+  void drainSaves();
 }
 const localEntry = () => ({ id: "local-" + crypto.randomUUID(), by: d.id, time: new Date().toISOString() });
 document.onsubmit = async (e) => {
@@ -364,10 +425,12 @@ document.onsubmit = async (e) => {
     const payload = { text: f.elements.text.value, to: f.elements.to.value };
     const send = f.querySelector(".primary");
     if (!file) {
-      return optimistic("update", payload, () => {
-        d.updates.unshift({ ...localEntry(), text: payload.text, to: payload.to });
+      const entry = { ...localEntry(), text: payload.text, to: payload.to };
+      return optimistic("update", payload, state => {
+        state.updates.unshift(entry);
       });
     }
+    if (draining || busy) return notify("Wait for the current save before sending an attachment.");
     send.disabled = true;
     send.textContent = "Sending…";
     try {
@@ -393,21 +456,27 @@ document.onsubmit = async (e) => {
   }
   const action = f.dataset.form;
   const payload = { id: f.dataset.id, ...Object.fromEntries(new FormData(f)) };
+  if ([payload.id, payload.project].some(value => value?.startsWith("local-")))
+    return notify("Wait for the related change to finish saving.");
   if (["stage", "comment"].includes(action) && d?.tasks) {
     const task = d.tasks.find(t => t.id === payload.id);
-    if (task) return optimistic(action, payload, () => {
-      if (action === "stage") task.stage = payload.stage;
-      else task.comments.push({ ...localEntry(), text: payload.text });
+    const comment = { ...localEntry(), text: payload.text };
+    if (task) return optimistic(action, payload, state => {
+      const current = state.tasks.find(t => t.id === payload.id);
+      if (!current) return;
+      if (action === "stage") current.stage = payload.stage;
+      else current.comments.push(comment);
     });
   }
   if (["task", "project"].includes(action) && d?.tasks) {
-    return optimistic(action, payload, () => {
-      const list = action === "task" ? d.tasks : d.projects;
+    const entry = localEntry();
+    return optimistic(action, payload, state => {
+      const list = action === "task" ? state.tasks : state.projects;
       const { id, ...fields } = payload;
       const existing = list.find(item => item.id === id);
       if (existing) Object.assign(existing, fields);
       else list.unshift({
-        ...localEntry(), ...fields,
+        ...entry, ...fields,
         ...(action === "task" ? { stage: "To do", comments: [] } : {}),
       });
     });
@@ -418,6 +487,7 @@ document.onclick = (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const { action: a, id } = el.dataset;
+  if (id?.startsWith("local-")) return notify("This change is still saving.");
   if (a === "Chats") {
     page = "Chats";
     query = status = owner = project = deadline = "";
@@ -443,8 +513,8 @@ document.onclick = (e) => {
     case "projects":
     case "updates":
       if (confirm("Permanently delete this item?"))
-        optimistic("remove", { kind: a, id }, () => {
-          d[a] = d[a].filter(item => item.id !== id);
+        optimistic("remove", { kind: a, id }, state => {
+          state[a] = state[a].filter(item => item.id !== id);
         });
       return;
     case "detail":

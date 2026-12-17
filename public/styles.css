@@ -773,3 +773,5 @@ body:has(.viewer[open]) {
   pointer-events: none;
 }
 .save-indicator[hidden] { display: none; }
+.save-indicator:has(button) { pointer-events: auto; }
+.save-indicator button { color: white; }
