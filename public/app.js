@@ -385,7 +385,7 @@ async function drainSaves() {
       saveQueue.shift();
       d = structuredClone(queueBase);
       for (const pending of saveQueue) pending.apply(d);
-      render();
+      if (!saveQueue.length) render();
       queueStatus();
     }
   } finally {
@@ -805,7 +805,7 @@ function pulse(tasks) {
     "</div>"
   );
 }
-// Draw the landscape only while its canvas is visible.
+// Redraw the landscape only on resize or pointer movement.
 function landscape(host) {
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
@@ -816,38 +816,50 @@ function landscape(host) {
     y = 0,
     px = 0,
     py = 0,
-    last = -100,
+    frameId = 0,
     visible = true;
+  function schedule() {
+    if (!frameId && visible) frameId = requestAnimationFrame(frame);
+  }
   host.onpointermove = (e) => {
+    if (reduce.matches || e.pointerType === "touch") return;
     const b = host.getBoundingClientRect();
     x = (e.clientX - b.left) / b.width - 0.5;
     y = (e.clientY - b.top) / b.height - 0.5;
+    schedule();
   };
-  host.onpointerleave = () => (x = y = 0);
-  const watch = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+  host.onpointerleave = () => { x = y = 0; schedule(); };
+  const watch = new IntersectionObserver(([e]) => {
+    visible = e.isIntersecting;
+    if (visible) schedule();
+  });
   watch.observe(host);
-  function frame(ms) {
+  const resize = new ResizeObserver(() => {
+    if (!canvas.isConnected) { resize.disconnect(); watch.disconnect(); return; }
+    schedule();
+  });
+  resize.observe(host);
+  function frame() {
+    frameId = 0;
     if (!canvas.isConnected) {
       watch.disconnect();
+      resize.disconnect();
       return;
     }
-    requestAnimationFrame(frame);
-    if (!visible || ms - last < 40) return;
+    if (!visible) return;
     const w = host.clientWidth,
       h = host.clientHeight,
-      r = Math.min(2, devicePixelRatio);
+      r = Math.min(1.5, devicePixelRatio);
     if (!w || !h) return;
     const resized =
       canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r);
-    if (!resized && reduce.matches && last > 0) return;
-    last = ms;
     if (resized) {
       canvas.width = Math.round(w * r);
       canvas.height = Math.round(h * r);
     }
-    const t = reduce.matches ? 0 : ms / 1000;
-    px += (x - px) * 0.08;
-    py += (y - py) * 0.08;
+    const t = 0;
+    px += (x - px) * 0.25;
+    py += (y - py) * 0.25;
     ctx.setTransform(r, 0, 0, r, 0, 0);
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     ["#0c1231", "#293486", "#8567e6", "#ffab92"].forEach((c, i) =>
@@ -907,7 +919,7 @@ function landscape(host) {
     for (let j = 0; j < 6; j++) {
       ctx.beginPath();
       ctx.moveTo(0, h);
-      for (let u = 0; u <= w + 3; u += 3) {
+      for (let u = 0; u <= w + 6; u += 6) {
         const z = (u / w) * 9 + j * 5 + t * 0.028 * (j + 1) + px * 0.12 * j;
         const v =
           h *
@@ -938,8 +950,10 @@ function landscape(host) {
     shade.addColorStop(0.65, "#10133a00");
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, w, h);
+    if (!reduce.matches && (Math.abs(x - px) > 0.005 || Math.abs(y - py) > 0.005))
+      schedule();
   }
-  requestAnimationFrame(frame);
+  schedule();
 }
 new MutationObserver(() => {
   const host = $(".scene, .login section");
