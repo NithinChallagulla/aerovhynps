@@ -100,6 +100,8 @@ const stages = ["To do", "In progress", "Blocked", "In review", "Done"];
 const check = (ok, error = "Access denied", status = 403) => {
   if (!ok) throw { error, status };
 };
+import { getStore } from "@netlify/blobs";
+import { recordSession, sessionReport } from "../sessions.mjs";
 import { driveStore } from "../drive.mjs";
 export default (req, context) => handle(req, driveStore(), context);
 export async function handle(req, store, context) {
@@ -188,9 +190,11 @@ export async function handle(req, store, context) {
         "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" +
         age);
 
+    let issued;
     const issue = () => {
       const age = users[id].pending ? 900 : 28800;
-      setCookie(sessionToken(id, users[id], age), age);
+      issued = sessionToken(id, users[id], age);
+      setCookie(issued, age);
     };
     if (a === "login") id = String(b.user).trim().toLowerCase();
     if (a === "login" || a === "password") {
@@ -223,6 +227,17 @@ export async function handle(req, store, context) {
       issue();
     }
     check(id && !users[id].disabled, "Please sign in", 401);
+    const logs = () => store.sessions ?? getStore({ name: "erp-sessions", consistency: "strong" });
+    const track = () => recordSession(logs(), a, id, users[id], token, issued,
+      typeof b.tab === "string" && b.tab.length <= 64 ? b.tab : undefined);
+    if (a === "heartbeat" || a === "pause") {
+      await track();
+      return reply({});
+    }
+    if (a === "sessions") {
+      check(!users[id].pending && (id === "admin" || users[id].role === "admin"));
+      return reply({ sessions: await sessionReport(logs(), users) });
+    }
     if (users[id].pending) {
       if (a === "load")
         return reply({
@@ -552,6 +567,10 @@ export async function handle(req, store, context) {
       const work = Promise.allSettled(followUp);
       if (context?.waitUntil) context.waitUntil(work);
       else await work;
+    }
+    if (["login", "password", "logout"].includes(a)) {
+      try { await track(); }
+      catch { console.warn("Unable to record session event", a); }
     }
     if (a === "logout") return reply({});
     if (users[id].pending) return reply({pending:true,id,isAdmin:admin});

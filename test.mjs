@@ -7,7 +7,17 @@ let db,
   rev = 0;
 const files = new Map();
 const driveFiles = mockDrive((k) => files.get(k));
+let log;
 const store = {
+  sessions: {
+    getWithMetadata: async () => structuredClone(log),
+    get: async () => structuredClone(log?.data),
+    setJSON: async (_, data, opts) => {
+      assert(log ? opts.onlyIfMatch === log.etag : opts.onlyIfNew);
+      log = { data: structuredClone(data), etag: String(Number(log?.etag ?? 0) + 1) };
+      return { modified: true };
+    },
+  },
   set: async (k, v) => files.set(k, v),
   get: async (key) => structuredClone(files.get(key)),
   delete: async (key) => files.delete(key),
@@ -71,6 +81,12 @@ await call("", "load", {}, 401);
 const a = await login("admin"),
   i = await login("taran"),
   j = await login("mithilesh");
+await call(i, "sessions", {}, 403);
+await call(i, "heartbeat");
+const report = (await call(a, "sessions")).sessions;
+assert.equal(report.filter(r => r.id === "taran").length, 1);
+assert.equal(report.find(r => r.id === "taran").status, "Online");
+assert(!("key" in report[0]));
 await login("pranav");
 await login("rithesh");
 const project = (await call(a, "project", { title: "Launch" })).projects[0].id;
@@ -205,6 +221,7 @@ const secondAdminSession = await call("", "login", { user: "admin", password: pa
 assert.equal(version, beforeLogin, "Successful sign-in must not write to Drive");
 await call(secondAdminSession.replace(/([a-f0-9])(?=;)/, c => c === "0" ? "1" : "0"), "load", {}, 401);
 await call(a, "logout");
+assert(log.data.some(r => r.id === "admin" && r.logout));
 await call(a, "load", {}, 401);
 await call(secondAdminSession, "load", {}, 401);
 
@@ -261,3 +278,26 @@ for (const user of newAdmins) {
   )[user];
   assert.equal(seed.role, "admin");
 }
+import { recordSession, sessionReport } from "./netlify/sessions.mjs";
+const account = { verifier: "fixture", expiry: 600000 };
+const accounts = { fixture: account };
+const event = (action, time, tab = "one") =>
+  recordSession(store.sessions, action, "fixture", account, "test", action === "login" ? "test" : null, tab, time);
+const latest = async time => (await sessionReport(store.sessions, accounts, time))[0];
+await event("login", 1000);
+await event("heartbeat", 2000);
+await event("heartbeat", 3000, "two");
+await event("pause", 4000);
+assert.equal((await latest(4000)).status, "Online");
+await event("pause", 5000, "two");
+assert.equal((await latest(5000)).status, "Offline");
+await event("heartbeat", 10000);
+await event("heartbeat", 70000);
+assert.equal((await latest(70000)).duration, 64000);
+assert.equal((await latest(170000)).status, "Offline");
+await event("heartbeat", 180000);
+assert.equal((await latest(180000)).duration, 64000);
+assert.equal((await latest(610000)).status, "Expired");
+account.sessionEpoch = 1;
+assert.equal((await latest(180000)).status, "Revoked");
+console.log("Session timing checks passed");

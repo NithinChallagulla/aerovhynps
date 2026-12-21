@@ -36,3 +36,17 @@ Choose Updates → New update → Share with. Everyone publishes to the team. A 
 Images and videos display in the app. Tap a preview to open the full-screen viewer. PDFs and audio remain downloadable. New uploads use the Google Apps Script web app Aerovhyn ERP Media with the fixed DB folder. Drive contains only encrypted .enc files. Keep the workspace index private and backed up because it contains the per-file keys. The server encrypts workspace JSON using AES-256-GCM and signs operations with a separately derived key. Keep the private folder restricted. Preserve the production secret because replacing or losing it makes the encrypted workspace unreadable.
 
 The Apps Script checks HMAC signatures, timestamps and nonces. A script lock and a revision check protect against conflicting writes. Changes create versioned assignment snapshots, so historical copies can remain in Drive. Do not rename or duplicate the database folder. The media folder contains encrypted files only. Deleting an attachment moves its encrypted file to Drive Trash when cleanup succeeds.
+
+## Session logs
+
+Admins can open Activity to see the latest 300 sessions across the workspace.
+The Netlify function uses the site’s Netlify Blobs store named erp-sessions.
+Keep access to the site and its storage restricted to trusted operators.
+Logs contain account IDs and timestamps. Session cookies are never stored in the log.
+
+Visible tabs check in every minute. Online time estimates visibility per session,
+including idle time, and excludes gaps longer than 90 seconds. A hidden tab
+sends a best-effort pause. Closing the browser does not imply explicit logout.
+A missing login time means tracking began after sign-in. Sign-out revokes other
+sessions for that account. Logging failures do not block authentication and
+can leave gaps in the report. Check function warnings if entries are missing.

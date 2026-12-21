@@ -156,6 +156,7 @@ async function api(action, b = {}, quiet = false) {
     if (!res.ok) { notify(data.error || "Save failed"); return false; }
     if (data.cleanup) void removeParts(data.cleanup);
     d = data;
+    if (action === "session" || action === "login") presence();
     admin = d.isAdmin || d.id === "admin";
     if (quiet) return true;
     if (modalVersion === opening) modal.close();
@@ -274,6 +275,10 @@ function render() {
         .join("") ||
         empty(page === "Chats" ? "No chats yet." : "No activity yet.")) +
       "</section>";
+  if (admin && page === "Activity") {
+    body = '<section><h2>Session logs</h2><p>Latest 300 sessions · Local times · Estimated visible time (hh:mm:ss)</p><div id="sessionLog">Loading sessions…</div></section><h2>Workspace activity</h2>' + body;
+    queueMicrotask(showSessions);
+  }
   const add =
     page === "Chats"
       ? btn("update", "+ New chat message", "primary")
@@ -1020,4 +1025,45 @@ async function streamURL(id, media) {
   if (!navigator.serviceWorker?.controller)
     throw Error("Refresh the app to enable large files");
   return "/av-media/" + id + "/" + media.size;
+}
+const sessionTab = crypto.randomUUID();
+async function sessionRequest(action) {
+  const response = await fetch("/.netlify/functions/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, tab: sessionTab }),
+    keepalive: action === "pause",
+  });
+  if (!response.ok) throw Error("Session request failed");
+  return response.json();
+}
+
+function presence() {
+  if (!d) return;
+  const hidden = document.hidden;
+  void sessionRequest(hidden ? "pause" : "heartbeat").catch(() => {});
+  if (!hidden && admin && page === "Activity") void showSessions();
+}
+document.addEventListener("visibilitychange", presence);
+setInterval(() => { if (!document.hidden) presence(); }, 60000);
+
+async function showSessions() {
+  const target = $("#sessionLog");
+  if (!target || !admin) return;
+  try {
+    const { sessions } = await sessionRequest("sessions");
+    if (!target.isConnected) return;
+    const stamp = time => time ? esc(new Date(time).toLocaleString()) : "—";
+    const duration = ms => [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60,
+      Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, "0")).join(":");
+    target.innerHTML = sessions.length ? `<table>
+      <thead><tr><th>User</th><th>Status</th><th>Login</th><th>Logout</th>
+      <th>Last seen</th><th>Online time</th></tr></thead>
+      <tbody>${sessions.map(r => `<tr><td>${name(r.id)} (${esc(r.id)})</td>
+        <td>${esc(r.status)}</td><td>${stamp(r.login)}</td><td>${stamp(r.logout)}</td>
+        <td>${stamp(r.seen)}</td><td>${duration(r.duration)}</td></tr>`).join("")}</tbody>
+      </table>` : "No sessions yet.";
+  } catch {
+    target.textContent = "Session logs unavailable. Refresh to retry.";
+  }
 }

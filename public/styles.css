@@ -741,3 +741,7 @@ body:has(.viewer[open]) {
 .save-indicator[hidden] { display: none; }
 .save-indicator:has(button) { pointer-events: auto; }
 .save-indicator button { color: white; }
+#sessionLog { overflow: auto; max-height: 26rem; }
+#sessionLog table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+#sessionLog th, #sessionLog td { padding: .75rem; text-align: left; white-space: nowrap; border-bottom: 1px solid #8883; }
+#sessionLog th { position: sticky; top: 0; background: white; color: #26364b; }
