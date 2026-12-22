@@ -161,6 +161,7 @@ async function api(action, b = {}, quiet = false) {
     if (quiet) return true;
     if (modalVersion === opening) modal.close();
     if (d.pending) { setup(); return true; }
+    if (["session", "login", "password"].includes(action)) void checkAlerts(d);
     render();
     if (action === "password") notify("Password changed successfully");
     return true;
@@ -287,7 +288,7 @@ function render() {
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", d.alerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", deviceAlerts ? "Alerts on" : "Enable alerts", "quiet")}<span id="testAlert">${deviceAlerts ? btn("testAlert", "Test alert", "quiet") : ""}</span>${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
   if (page === "Tasks") filter();
   document.querySelectorAll(".preview").forEach((el) => observer.observe(el));
 }
@@ -553,6 +554,8 @@ document.onclick = (e) => {
       return viewMedia(el, id);
     case "media":
       return downloadMedia(id);
+    case "testAlert":
+      return enableAlerts(true, true);
     case "alerts":
       return enableAlerts();
     case "update":
@@ -685,44 +688,85 @@ async function downloadMedia(id) {
     notify(e.message);
   }
 }
-async function enableAlerts() {
+let deviceAlerts = false;
+let changingAlerts = false;
+
+function markAlertsEnabled(account) {
+  deviceAlerts = true;
+  const button = $('[data-action="alerts"]');
+  if (button) {
+    button.textContent = "Alerts on";
+    $("#testAlert").innerHTML = btn("testAlert", "Test alert", "quiet");
+  }
+  try { localStorage.setItem("alertOwner", account); } catch {}
+}
+
+async function checkAlerts(account) {
+  deviceAlerts = false;
+  if (window.Notification?.permission !== "granted" || !navigator.serviceWorker) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager?.getSubscription();
+    const digest = sub && await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint));
+    const fingerprint = digest && Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    if (account !== d || changingAlerts) return;
+    if (fingerprint && account.alertDevices?.includes(fingerprint)) {
+      markAlertsEnabled(account.id);
+    } else if (localStorage.getItem("alertOwner") === account.id) {
+      await enableAlerts(false);
+    }
+  } catch {
+    // The manual enable button remains available if the browser blocks storage.
+  }
+}
+
+async function enableAlerts(test = true, testing = false) {
+  if (changingAlerts) return;
+  changingAlerts = true;
+  const account = d.id;
   try {
     if (!window.PushManager || !window.Notification || !navigator.serviceWorker)
       return notify("Push alerts require a supported browser and HTTPS.");
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted")
-      return notify(
-        "Allow notifications in browser settings to receive alerts.",
-      );
+    if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted")
+      return notify("Allow notifications for this site in Chrome and in Android settings.");
     const reg = await navigator.serviceWorker.ready;
     const manager = reg.pushManager;
     let sub = await manager.getSubscription();
-    if (d.alerts && sub && confirm("Turn off workspace notifications?")) {
-      await requestData("unsubscribe");
+    if (account !== d?.id) return;
+    if (deviceAlerts && sub && test && !testing) {
+      if (!confirm("Turn off alerts on this device?")) return;
+      await requestData("unsubscribe", { endpoint: sub.endpoint });
+      deviceAlerts = false;
+      localStorage.removeItem("alertOwner");
       await sub.unsubscribe();
-      d.alerts = false;
       render();
       return;
     }
-    if (d.alerts && sub) return;
     const { key } = await requestData("pushKey");
-    if (sub) await sub.unsubscribe();
-    sub = await manager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: Uint8Array.from(
-        atob(key.replaceAll("-", "+").replaceAll("_", "/") + "="),
-        (c) => c.charCodeAt(0),
-      ),
-    });
-    await requestData("subscribe", { sub: sub.toJSON() });
-    d.alerts = true;
-    render();
-    await reg.showNotification("Aerovhyn alerts enabled", {
-      body: "You’ll receive updates for your work on this device.",
-      icon: "/app192.png",
-    });
+    const bytes = Uint8Array.from(
+      atob(key.replaceAll("-", "+").replaceAll("_", "/") + "="),
+      c => c.charCodeAt(0),
+    );
+    const current = new Uint8Array(sub?.options.applicationServerKey ?? []);
+    if (sub && (current.length !== bytes.length || current.some((b, i) => b !== bytes[i]))) {
+      await sub.unsubscribe();
+      sub = null;
+    }
+    sub ??= await manager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+    if (account !== d?.id) return;
+    const result = await requestData("subscribe", { sub: sub.toJSON(), test, account });
+    if (account !== d?.id) return;
+    markAlertsEnabled(account);
+    if (test && !result.tested) {
+      await sub.unsubscribe();
+      deviceAlerts = false;
+      render();
+      notify("Test failed. Tap Enable alerts to register again.");
+    } else if (test) notify("Test sent. Check your notifications.");
   } catch (e) {
     notify(e.message);
+  } finally {
+    changingAlerts = false;
   }
 }
 function openTopic(topic) {

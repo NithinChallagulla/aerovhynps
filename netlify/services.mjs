@@ -86,17 +86,34 @@ export function validSub(s) {
     return false;
   return /^[\w-]{87}$/.test(s.keys?.p256dh) && /^[\w-]{22}$/.test(s.keys?.auth);
 }
-export async function deliver(d, targets, actor, topic) {
+// Read the original single-device format until the next registration.
+export function subscriptions(user) {
+  return Array.isArray(user?.push) ? user.push : user?.push ? [user.push] : [];
+}
+export function removeEndpoint(user, endpoint) {
+  const remaining = subscriptions(user).filter(s => s.endpoint !== endpoint);
+  if (remaining.length) user.push = remaining;
+  else delete user.push;
+}
+export async function sendAlert(vapid, sub, topic) {
+  try {
+    await webpush.sendNotification(sub, JSON.stringify({ topic }), {
+      vapidDetails: { subject: "https://erp.aerovhyn.in", ...vapid },
+      TTL: 3600,
+      urgency: "high",
+      timeout: 8000,
+    });
+    return true;
+  } catch (error) {
+    console.warn("Push delivery failed", error.statusCode || error.code || "unknown");
+    return false;
+  }
+}
+export async function deliver(d, targets, actor, topic, send = sendAlert) {
   if (!d.vapid) return;
-  await Promise.allSettled(
-    [...new Set(targets)].map(async (k) => {
-      const u = d.users[k];
-      if (!u?.push || u.disabled || k === actor) return;
-      await webpush.sendNotification(u.push, JSON.stringify({ topic }), {
-        vapidDetails: { subject: "https://erp.aerovhyn.in", ...d.vapid },
-        TTL: 3600,
-        timeout: 4000,
-      });
-    }),
-  );
+  await Promise.allSettled([...new Set(targets)].flatMap(k => {
+    const user = d.users[k];
+    if (!user || user.disabled || k === actor) return [];
+    return subscriptions(user).map(sub => send(d.vapid, sub, topic));
+  }));
 }

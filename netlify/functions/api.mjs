@@ -5,6 +5,9 @@ import {
   discard,
   deliver,
   validSub,
+  subscriptions,
+  removeEndpoint,
+  sendAlert,
   keys,
 } from "../services.mjs";
 
@@ -284,19 +287,23 @@ export async function handle(req, store, context) {
     }
     if (a === "subscribe" || a === "unsubscribe") {
       if (a === "subscribe") {
+        check(!b.account || b.account === id);
         check(d.vapid && validSub(b.sub), "Invalid push subscription", 400);
-        for (const user of Object.values(users))
-          if (user.push?.endpoint === b.sub.endpoint) delete user.push;
-        users[id].push = {
+        for (const user of Object.values(users)) removeEndpoint(user, b.sub.endpoint);
+        users[id].push = [...subscriptions(users[id]), {
           endpoint: b.sub.endpoint,
           keys: { auth: b.sub.keys.auth, p256dh: b.sub.keys.p256dh },
-        };
-      } else delete users[id].push;
+        }].slice(-10);
+      } else if (b.endpoint) removeEndpoint(users[id], b.endpoint);
+      else delete users[id].push;
       const saved = await store.setJSON("workspace.json", d, {
         onlyIfMatch: record.etag,
       });
       check(saved.modified, "Please retry", 409);
-      return reply({ ok: true });
+      const tested = a === "subscribe" && b.test === true
+        ? await sendAlert(d.vapid, users[id].push.at(-1), "Test alert")
+        : undefined;
+      return reply({ ok: true, tested });
     }
     if (a === "pushKey") {
       if (!d.vapid) {
@@ -337,7 +344,7 @@ export async function handle(req, store, context) {
       createdMedia,
       deletedMedia,
       topic = "Tasks",
-      targets = ["admin"];
+      targets = Object.keys(users).filter(k => k === "admin" || users[k].role === "admin");
     const recipients = () => {
       const t = d.tasks.find((t) => t.id === b.id);
       const p = d.projects.find((p) => p.id === b.id);
@@ -579,7 +586,8 @@ export async function handle(req, store, context) {
       cleanup: deletedMedia?.parts
         ? cleanupTickets(id, deletedMedia)
         : undefined,
-      alerts: !!users[id].push,
+      alerts: subscriptions(users[id]).length > 0,
+      alertDevices: subscriptions(users[id]).map(s => hash(s.endpoint)),
       updates: allPosts()
         .filter(visible)
         .map(({ media, ...post }) => ({

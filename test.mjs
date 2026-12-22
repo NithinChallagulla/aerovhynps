@@ -120,6 +120,28 @@ assert.equal((await call(i, "load")).projects.length, 1);
 const key = await call(i, "pushKey");
 assert.equal(key.key.length, 87);
 await call(i, "subscribe", { sub: { endpoint: "https://example.org/" } }, 400);
+// Exercise registration with synthetic endpoints, never contacting a push provider.
+const device = suffix => ({
+  endpoint: "https://fcm.googleapis.com/fcm/send/" + suffix,
+  keys: { p256dh: "a".repeat(87), auth: "b".repeat(22) },
+});
+const phone = device("phone"), desktop = device("desktop");
+await call(i, "subscribe", { sub: phone });
+await call(i, "subscribe", { sub: desktop });
+await call(i, "subscribe", { sub: phone });
+const registered = await call(i, "load");
+assert.equal(registered.alertDevices.length, 2);
+assert(!JSON.stringify(registered).includes(phone.endpoint));
+const { deliver } = await import("./netlify/services.mjs");
+const sent = [];
+await deliver(db.data, ["taran", "taran"], "admin", "Tasks",
+  async (_, sub) => sent.push(sub.endpoint));
+assert.deepEqual(sent.sort(), [desktop.endpoint, phone.endpoint]);
+await call(i, "unsubscribe", { endpoint: desktop.endpoint });
+assert.equal((await call(i, "load")).alertDevices.length, 1);
+await call(j, "subscribe", { sub: phone });
+assert.equal((await call(i, "load")).alerts, false);
+await call(j, "unsubscribe", { endpoint: phone.endpoint });
 const privatePost = (
   await call(i, "update", {
     to: "mithilesh",
