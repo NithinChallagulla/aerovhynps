@@ -43,7 +43,7 @@ function validate(f) {
   if (
     !f ||
     !Number.isSafeInteger(f.size) ||
-    f.size <= PART ||
+    f.size <= 0 ||
     f.size > MAX ||
     typeof f.upload !== "string" ||
     !/^[-a-f0-9]{36}$/.test(f.upload) ||
@@ -106,6 +106,7 @@ export function assemble(d, who, f) {
     return r.part;
   });
   d.uploaded[f.upload] = now + 86400000;
+  if (count === 1) return { ...parts[0], name: String(f.name || "attachment").slice(0, 140) };
   return {
     parts,
     name: String(f.name || "attachment").slice(0, 140),

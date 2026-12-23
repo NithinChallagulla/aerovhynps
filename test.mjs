@@ -165,6 +165,16 @@ assert.equal((await call(i, "load")).alertDevices.length, 1);
 await call(j, "subscribe", { sub: phone });
 assert.equal((await call(i, "load")).alerts, false);
 await call(j, "unsubscribe", { endpoint: phone.endpoint });
+const small = { upload: crypto.randomUUID(), size: 4, type: "application/pdf", name: "queued.pdf" };
+const { ticket } = await call(i, "uploadPart", { file: { ...small, index: 0, data: "JVBERg==" } });
+const queued = { file: { ...small, tickets: [ticket] }, text: "Queued", to: "mithilesh" };
+await call(j, "update", { ...queued, to: "taran" }, 400);
+const uploaded = (await call(i, "update", queued)).updates[0];
+assert.equal(uploaded.media.multipart, false);
+assert.equal(uploaded.media.name, small.name);
+await call(i, "update", queued, 409);
+await call(i, "remove", { kind: "updates", id: uploaded.id });
+assert.equal(driveFiles.size, 0);
 const privatePost = (
   await call(i, "update", {
     to: "mithilesh",

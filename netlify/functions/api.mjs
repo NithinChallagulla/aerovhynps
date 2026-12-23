@@ -578,7 +578,7 @@ export async function handle(req, store, context) {
         (result.modified ? retired : created).map((key) => store.delete(key)),
       );
       if (!result.modified) {
-        await discard(store, createdMedia).catch(() => {});
+        if (!b.file?.tickets) await discard(store, createdMedia).catch(() => {});
         cookie = undefined;
         return reply({ error: "Concurrent update. Refresh and retry." }, 409);
       }

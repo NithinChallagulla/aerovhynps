@@ -62,6 +62,8 @@ modal.onclose = () => {
 
 const tabs = new BroadcastChannel("av-session");
 function clearView() {
+  uploads.clear();
+  uploadPanel.replaceChildren();
   saveQueue.length = 0;
   failedSaves.length = 0;
   queueBase = undefined;
@@ -339,7 +341,7 @@ function show(title, body) {
 const saveQueue = [], failedSaves = [];
 let queueBase, draining = false;
 window.addEventListener("beforeunload", event => {
-  if (saveQueue.length || failedSaves.length) {
+  if (uploads.size || saveQueue.length || failedSaves.length) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -429,35 +431,16 @@ document.onsubmit = async (e) => {
     if (!file && !f.elements.text.value.trim())
       return notify("Add a message or attachment");
     const payload = { text: f.elements.text.value, to: f.elements.to.value };
-    const send = f.querySelector(".primary");
     if (!file) {
       const entry = { ...localEntry(), text: payload.text, to: payload.to };
       return optimistic("update", payload, state => {
         state.updates.unshift(entry);
       });
     }
-    if (draining || busy) return notify("Wait for the current save before sending an attachment.");
-    send.disabled = true;
-    send.textContent = "Sending…";
-    try {
-      if (file?.size > PART) {
-        payload.file = await uploadLarge(file, send, f);
-      } else if (file) {
-        const data = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result.split(",")[1]);
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-        payload.file = { type: file.type, name: file.name, data };
-      }
-      await api("update", payload);
-    } catch (e) {
-      if (modal.open) notify(e.message || "Could not read file");
-    } finally {
-      send.disabled = false;
-      send.textContent = "Send";
-    }
+    if (!file.size) return notify("Choose a non-empty file.");
+    modal.close();
+    f.remove();
+    enqueueUpload(file, payload);
     return;
   }
   const action = f.dataset.form;
@@ -501,6 +484,7 @@ document.onclick = async (e) => {
     return;
   }
   if (a === "install") return installApp();
+  if (a === "logout" && uploads.size && !confirm("Sign out and stop pending uploads?")) return;
   if (a === "logout") return api(a);
   if (!d?.tasks) return;
   const t = d.tasks.find((x) => x.id === id) || {},
@@ -590,7 +574,7 @@ document.onclick = async (e) => {
               .map(([k, u]) => [k, u.name]),
           ]) +
             area("text", "Message") +
-            '<label>Attach media<input type="file" name="attachment" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/webm,application/pdf"></label><small>One image, video, audio file or PDF up to 2 GB. Keep this window open during large uploads. Choose a person for a private update.</small>',
+            '<label>Attach media<input type="file" name="attachment" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/webm,application/pdf"></label><small>One image, video, audio file or PDF up to 2 GB. You can keep working after sending. Leave the app open until uploads finish. Choose a person for a private update.</small>',
           "Send",
         ),
       );
@@ -1036,7 +1020,7 @@ function formatBytes(n) {
       ? (n / 1024 ** 2).toFixed(1) + " MB"
       : Math.ceil(n / 1024) + " KB";
 }
-async function uploadLarge(file, send, form) {
+async function uploadParts(file, send, isCurrent) {
   let job = transfers.get(file);
   if (!job) {
     job = {
@@ -1052,7 +1036,7 @@ async function uploadLarge(file, send, form) {
   let cursor = 0,
     completed = job.tickets.filter(Boolean).length,
     error;
-  const active = () => modal.open && form.isConnected && !error;
+  const active = () => isCurrent() && !error;
   const progress = () =>
     (send.textContent =
       "Uploading " +
@@ -1100,10 +1084,7 @@ async function uploadLarge(file, send, form) {
     }
   }
   await Promise.all(Array.from({ length: 3 }, worker));
-  if (error)
-    throw Error(
-      (error.message || "Upload interrupted") + ". Tap Send again to retry.",
-    );
+  if (error) throw error;
   if (!active() || completed !== count) throw Error("Upload stopped");
   send.textContent = "Publishing…";
   return job;
@@ -1186,7 +1167,7 @@ async function checkRelease() {
     update.className = "primary";
     update.textContent = "Update available · Reload";
     update.onclick = () => {
-      if (busy || draining || changingAlerts || modal.open || saveQueue.length || failedSaves.length)
+      if (uploads.size || busy || draining || changingAlerts || modal.open || saveQueue.length || failedSaves.length)
         return notify("Finish saving your work before updating.");
       location.reload();
     };
@@ -1258,5 +1239,74 @@ async function calendarDialog(mode) {
   } catch (error) {
     tab?.close();
     if (modal.open && opening === modalVersion) show("Google Calendar", esc(error.message));
+  }
+}
+
+const uploads = new Set();
+const uploadPanel = document.createElement("div");
+uploadPanel.className = "uploads";
+uploadPanel.setAttribute("aria-live", "polite");
+document.body.append(uploadPanel);
+let uploading = false;
+
+function enqueueUpload(file, payload) {
+  const row = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = file.name;
+  const status = document.createElement("span");
+  status.textContent = "Queued";
+  row.append(name, status);
+  uploadPanel.append(row);
+  uploads.add({ file, payload, row, status, owner: d.id });
+  void drainUploads();
+}
+
+async function drainUploads() {
+  if (uploading) return;
+  uploading = true;
+  try {
+    for (const item of uploads) {
+      if (item.failed) continue;
+      const { file, payload, status, row, owner } = item;
+      const current = () => uploads.has(item) && d?.id === owner;
+      try {
+        const attachment = await uploadParts(file, status, current);
+        // Stage files independently, then serialize only the final workspace write.
+        while (current() && (busy || draining || saveQueue.length))
+          await new Promise(resolve => setTimeout(resolve, 150));
+        if (!current()) continue;
+        const ok = await api("update", { ...payload, file: attachment }, true);
+        if (!current()) continue;
+        if (!ok) throw Error("Could not publish. Check chat before retrying.");
+        uploads.delete(item);
+        row.remove();
+        if (page === "Chats" || page === "Overview") render();
+        notify("Sent " + file.name);
+      } catch (error) {
+        if (!current()) continue;
+        item.failed = true;
+        status.textContent = error.message || "Upload interrupted";
+        const retry = document.createElement("button");
+        retry.textContent = "Retry";
+        const dismiss = document.createElement("button");
+        dismiss.textContent = "Dismiss";
+        retry.onclick = () => {
+          retry.remove();
+          dismiss.remove();
+          status.textContent = "Queued";
+          item.failed = false;
+          uploads.delete(item);
+          uploads.add(item);
+          void drainUploads();
+        };
+        dismiss.onclick = () => {
+          uploads.delete(item);
+          row.remove();
+        };
+        row.append(retry, dismiss);
+      }
+    }
+  } finally {
+    uploading = false;
   }
 }

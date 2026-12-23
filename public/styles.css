@@ -763,3 +763,21 @@ body:has(.viewer[open]) {
   border-left: 4px solid #5357ce;
 }
 .releaseNotice p { margin: .4rem 0 0; }
+.uploads:not(:empty) {
+  position: fixed;
+  z-index: 21;
+  right: 16px;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  width: min(340px, calc(100vw - 32px));
+  max-height: 30vh;
+  overflow: auto;
+  background: #182343;
+  color: white;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px #101a3833;
+  font-size: 14px;
+}
+.uploads > div { padding: 12px 16px; border-bottom: 1px solid #ffffff26; }
+.uploads strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uploads span { display: block; margin-top: 4px; }
+.uploads button { margin: 8px 8px 0 0; background: white; color: #182343; padding: 6px 12px; }
