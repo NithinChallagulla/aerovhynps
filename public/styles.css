@@ -745,3 +745,12 @@ body:has(.viewer[open]) {
 #sessionLog table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 #sessionLog th, #sessionLog td { padding: .75rem; text-align: left; white-space: nowrap; border-bottom: 1px solid #8883; }
 #sessionLog th { position: sticky; top: 0; background: white; color: #26364b; }
+#applyUpdate {
+  position: fixed;
+  z-index: 100;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  box-shadow: 0 3px 16px #10163440;
+}

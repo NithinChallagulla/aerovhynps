@@ -15,11 +15,23 @@ Content-Security-Policy="default-src 'self'; img-src 'self' blob:; media-src 'se
 [[headers]]
 for="/app.js"
 [headers.values]
-Cache-Control="public, max-age=3600"
+Cache-Control="no-cache"
 [[headers]]
 for="/styles.css"
 [headers.values]
-Cache-Control="public, max-age=3600"
+Cache-Control="no-cache"
+[[headers]]
+for="/"
+[headers.values]
+Cache-Control="no-cache"
+[[headers]]
+for="/index.html"
+[headers.values]
+Cache-Control="no-cache"
+[[headers]]
+for="/sw.js"
+[headers.values]
+Cache-Control="no-cache"
 [[headers]]
 for="/aerovhyn.png"
 [headers.values]

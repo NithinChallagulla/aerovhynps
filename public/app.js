@@ -782,7 +782,7 @@ function openTopic(topic) {
 openTopic(new URLSearchParams(location.search).get("open"));
 if (navigator.serviceWorker) {
   navigator.serviceWorker
-    .register("/sw.js")
+    .register("/sw.js", { updateViaCache: "none" })
     .catch(() => notify("Installation unavailable. Reload to retry."));
   navigator.serviceWorker.addEventListener("message", (e) => {
     if (d?.tasks && !modal.open) {
@@ -1111,3 +1111,34 @@ async function showSessions() {
     target.textContent = "Session logs unavailable. Refresh to retry.";
   }
 }
+
+// Installed Chrome windows may stay open across multiple deployments.
+const runningScript = document.currentScript.src;
+let checkingRelease = false;
+async function checkRelease() {
+  if (document.hidden || checkingRelease || $("#applyUpdate")) return;
+  checkingRelease = true;
+  try {
+    const response = await fetch("/", { cache: "no-store" });
+    if (!response.ok) return;
+    const next = (await response.text()).match(/<script src="(\/app\.js\?v=[\w.-]+)"/)?.[1];
+    if (!next || new URL(next, location.origin).href === runningScript) return;
+    const update = document.createElement("button");
+    update.id = "applyUpdate";
+    update.className = "primary";
+    update.textContent = "Update available · Reload";
+    update.onclick = () => {
+      if (busy || draining || changingAlerts || modal.open || saveQueue.length || failedSaves.length)
+        return notify("Finish saving your work before updating.");
+      location.reload();
+    };
+    document.body.append(update);
+  } catch {
+    // Retry when the app reconnects.
+  } finally {
+    checkingRelease = false;
+  }
+}
+document.addEventListener("visibilitychange", checkRelease);
+window.addEventListener("online", checkRelease);
+setInterval(checkRelease, 300000);

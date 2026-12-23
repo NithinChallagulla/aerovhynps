@@ -9,7 +9,7 @@ self.addEventListener("fetch", (e) => {
   }
   if (e.request.mode === "navigate")
     e.respondWith(
-      fetch(e.request).catch(
+      fetch(e.request, { cache: "no-cache" }).catch(
         () =>
           new Response(
             "Aerovhyn requires a connection. Reconnect and refresh.",
