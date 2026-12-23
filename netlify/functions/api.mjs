@@ -343,6 +343,7 @@ export async function handle(req, store, context) {
     let label = "",
       createdMedia,
       deletedMedia,
+      message,
       topic = "Tasks",
       targets = Object.keys(users).filter(k => k === "admin" || users[k].role === "admin");
     const recipients = () => {
@@ -406,6 +407,7 @@ export async function handle(req, store, context) {
           media: createdMedia,
         });
         topic = "Updates";
+        message = text || "Sent an attachment";
         targets = to ? [to] : Object.keys(users);
         label = admin ? "Posted an announcement" : "Shared a check-in";
       } else if (a === "remove" && b.kind === "updates") {
@@ -420,7 +422,8 @@ export async function handle(req, store, context) {
       } else if (a === "comment" || a === "stage") {
         check(t && (admin || t.owner === id));
         if (a === "comment") {
-          t.comments.push({ ...entry, text: field("text", 3000) });
+          message = field("text", 3000);
+          t.comments.push({ ...entry, text: message });
           label = "Commented on " + t.title;
         } else {
           check(
@@ -565,7 +568,7 @@ export async function handle(req, store, context) {
       }
     }
     const followUp = [];
-    if (label) followUp.push(deliver(d, targets, id, topic));
+    if (label) followUp.push(deliver(d, targets, id, topic, message));
     if (deletedMedia)
       followUp.push(discard(store, deletedMedia).catch(() =>
         console.warn("Media cleanup failed"),

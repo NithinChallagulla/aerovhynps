@@ -107,9 +107,9 @@ export function removeEndpoint(user, endpoint) {
   if (remaining.length) user.push = remaining;
   else delete user.push;
 }
-export async function sendAlert(vapid, sub, topic, testId) {
+export async function sendAlert(vapid, sub, topic, testId, preview) {
   try {
-    await webpush.sendNotification(sub, JSON.stringify({ topic, testId }), {
+    await webpush.sendNotification(sub, JSON.stringify({ topic, testId, preview }), {
       vapidDetails: { subject: "https://erp.aerovhyn.in", ...vapid },
       TTL: 3600,
       urgency: "high",
@@ -121,11 +121,20 @@ export async function sendAlert(vapid, sub, topic, testId) {
     return false;
   }
 }
-export async function deliver(d, targets, actor, topic, send = sendAlert) {
+function snippet(value, limit) {
+  const chars = Array.from(value.replace(/\s+/gu, " ").trim());
+  return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : chars.join("");
+}
+
+export async function deliver(d, targets, actor, topic, message, send = sendAlert) {
   if (!d.vapid) return;
+  const preview = message ? {
+    sender: snippet(d.users[actor].name || actor, 50),
+    text: snippet(message, 160),
+  } : undefined;
   await Promise.allSettled([...new Set(targets)].flatMap(k => {
     const user = d.users[k];
     if (!user || user.disabled || k === actor) return [];
-    return subscriptions(user).map(sub => send(d.vapid, sub, topic));
+    return subscriptions(user).map(sub => send(d.vapid, sub, topic, undefined, preview));
   }));
 }

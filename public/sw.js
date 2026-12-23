@@ -19,12 +19,14 @@ self.addEventListener("fetch", (e) => {
     );
 });
 self.addEventListener("push", (e) => {
-  const { topic = "Workspace", testId } = e.data?.json() ?? {};
+  const { topic = "Workspace", testId, preview } = e.data?.json() ?? {};
   e.waitUntil((async () => {
     let shown = false;
     try {
-      await self.registration.showNotification("Aerovhyn · " + topic, {
-        body: testId ? "Notifications are working on this device." : "Open your workspace to see what changed.",
+      const title = preview ? preview.sender + (topic === "Tasks" ? " · Task comment" : " · Chat") : topic;
+      await self.registration.showNotification("Aerovhyn · " + title, {
+        body: testId ? "Notifications are working on this device."
+          : preview?.text || "Open your workspace to see what changed.",
         icon: "/app192.png",
         data: topic,
       });

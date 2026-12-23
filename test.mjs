@@ -134,9 +134,12 @@ assert.equal(registered.alertDevices.length, 2);
 assert(!JSON.stringify(registered).includes(phone.endpoint));
 const { deliver } = await import("./netlify/services.mjs");
 const sent = [];
-await deliver(db.data, ["taran", "taran"], "admin", "Tasks",
-  async (_, sub) => sent.push(sub.endpoint));
-assert.deepEqual(sent.sort(), [desktop.endpoint, phone.endpoint]);
+await deliver(db.data, ["taran", "taran"], "admin", "Tasks", "Hello\n" + "🚀".repeat(200),
+  async (_, sub, topic, testId, preview) => sent.push({ endpoint: sub.endpoint, topic, preview }));
+assert.equal(sent.length, 2);
+assert.equal(sent[0].preview.sender, db.data.users.admin.name);
+assert.equal(sent[0].preview.text, "Hello " + "🚀".repeat(153) + "…");
+assert.deepEqual(sent.map(s => s.endpoint).sort(), [desktop.endpoint, phone.endpoint]);
 await call(i, "unsubscribe", { endpoint: desktop.endpoint });
 assert.equal((await call(i, "load")).alertDevices.length, 1);
 await call(j, "subscribe", { sub: phone });
