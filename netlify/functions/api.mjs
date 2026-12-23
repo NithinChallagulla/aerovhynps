@@ -4,7 +4,7 @@ import {
   readMedia,
   discard,
   deliver,
-  validSub,
+  normalizeSubscription,
   subscriptions,
   removeEndpoint,
   sendAlert,
@@ -288,12 +288,11 @@ export async function handle(req, store, context) {
     if (a === "subscribe" || a === "unsubscribe") {
       if (a === "subscribe") {
         check(!b.account || b.account === id);
-        check(d.vapid && validSub(b.sub), "Invalid push subscription", 400);
+        check(d.vapid, "Push configuration unavailable. Reload and retry.", 409);
+        const sub = normalizeSubscription(b.sub);
+        check(!sub.error, sub.error, 400);
         for (const user of Object.values(users)) removeEndpoint(user, b.sub.endpoint);
-        users[id].push = [...subscriptions(users[id]), {
-          endpoint: b.sub.endpoint,
-          keys: { auth: b.sub.keys.auth, p256dh: b.sub.keys.p256dh },
-        }].slice(-10);
+        users[id].push = [...subscriptions(users[id]), sub].slice(-10);
       } else if (b.endpoint) removeEndpoint(users[id], b.endpoint);
       else delete users[id].push;
       const saved = await store.setJSON("workspace.json", d, {

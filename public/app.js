@@ -777,7 +777,16 @@ async function enableAlerts(test = true, testing = false, repair = false) {
     }
     sub ??= await manager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
     if (account !== d?.id) return;
-    const result = await requestData("subscribe", { sub: sub.toJSON(), test, account, testId });
+    const keys = {};
+    for (const name of ["p256dh", "auth"]) {
+      const raw = sub.getKey(name);
+      if (!raw) throw Error("Missing " + name + " key. Reset this device and retry.");
+      keys[name] = btoa(String.fromCharCode(...new Uint8Array(raw)))
+        .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+    }
+    const result = await requestData("subscribe", {
+      sub: { endpoint: sub.endpoint, keys }, test, account, testId,
+    });
     if (account !== d?.id) return;
     markAlertsEnabled(account);
     if (test && !result.tested) {

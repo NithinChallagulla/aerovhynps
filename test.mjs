@@ -323,3 +323,16 @@ assert.equal((await latest(610000)).status, "Expired");
 account.sessionEpoch = 1;
 assert.equal((await latest(180000)).status, "Revoked");
 console.log("Session timing checks passed");
+
+const { normalizeSubscription } = await import("./netlify/services.mjs");
+const padded = {
+  endpoint: "https://fcm.googleapis.com/wp/example",
+  keys: { p256dh: Buffer.alloc(65, 255).toString("base64"), auth: Buffer.alloc(16, 251).toString("base64") },
+};
+const normalized = normalizeSubscription(padded);
+assert.equal(normalized.keys.p256dh.length, 87);
+assert.equal(normalized.keys.auth.length, 22);
+assert.deepEqual(normalizeSubscription(normalized), normalized);
+assert(normalizeSubscription({ ...padded, endpoint: "https://example.org/wp/example" }).error);
+assert(normalizeSubscription({ ...padded, keys: {} }).error);
+console.log("Push normalization checks passed");

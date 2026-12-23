@@ -75,16 +75,28 @@ export async function discard(store, m) {
   if (m.drive) await drive(store, "delete", m.drive);
 }
 export const keys = () => webpush.generateVAPIDKeys();
-export function validSub(s) {
-  if (
-    typeof s?.endpoint !== "string" ||
-    s.endpoint.length > 2048 ||
-    !/^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com)\//.test(
-      s.endpoint,
-    )
-  )
-    return false;
-  return /^[\w-]{87}$/.test(s.keys?.p256dh) && /^[\w-]{22}$/.test(s.keys?.auth);
+function parseEndpoint(endpoint) {
+  try { return new URL(endpoint); } catch { return null; }
+}
+export function normalizeSubscription(sub) {
+  const endpoint = sub?.endpoint;
+  if (typeof endpoint !== "string" || endpoint.length > 2048)
+    return { error: "Missing or oversized push endpoint. Reset this device and retry." };
+  const url = parseEndpoint(endpoint);
+  if (!url || url.href !== endpoint || url.protocol !== "https:" || url.username || url.password || url.port ||
+      !["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"].includes(url.hostname) &&
+      !(url.hostname === "jmt17.google.com" && url.pathname.startsWith("/fcm/send/")))
+    return { error: "Unsupported push provider: " + (url?.hostname || "unknown") };
+  const keys = {};
+  for (const [name, size] of [["p256dh", 65], ["auth", 16]]) {
+    const value = sub.keys?.[name];
+    if (typeof value !== "string" || value.length > 90 ||
+        !/^[a-zA-Z0-9_+\/-]+={0,2}$/.test(value) ||
+        value.replace(/=+$/, "").length !== Math.ceil(size * 4 / 3))
+      return { error: "Invalid " + name + " key. Reset this device and retry." };
+    keys[name] = Buffer.from(value, "base64url").toString("base64url");
+  }
+  return { endpoint, keys };
 }
 // Read the original single-device format until the next registration.
 export function subscriptions(user) {
