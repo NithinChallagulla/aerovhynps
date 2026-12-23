@@ -754,3 +754,12 @@ body:has(.viewer[open]) {
   white-space: nowrap;
   box-shadow: 0 3px 16px #10163440;
 }
+.releaseNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  border-left: 4px solid #5357ce;
+}
+.releaseNotice p { margin: .4rem 0 0; }

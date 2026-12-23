@@ -288,7 +288,7 @@ function render() {
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", deviceAlerts ? "Alerts on" : "Enable alerts", "quiet")}<span id="testAlert">${deviceAlerts ? btn("testAlert", "Test alert", "quiet") : ""}</span>${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", deviceAlerts ? "Alerts on" : "Enable alerts", "quiet")}<span id="testAlert">${deviceAlerts ? btn("testAlert", "Test alert", "quiet") : ""}</span>${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${releaseNotice()}${body}</main>`;
   if (page === "Tasks") filter();
   document.querySelectorAll(".preview").forEach((el) => observer.observe(el));
 }
@@ -554,6 +554,10 @@ document.onclick = (e) => {
       return viewMedia(el, id);
     case "media":
       return downloadMedia(id);
+    case "dismissRelease":
+      try { localStorage.setItem("release-alerts-v1-" + d.id, "seen"); } catch {}
+      el.closest(".releaseNotice").remove();
+      return;
     case "testAlert":
       return enableAlerts(true, true);
     case "alerts":
@@ -1142,3 +1146,12 @@ async function checkRelease() {
 document.addEventListener("visibilitychange", checkRelease);
 window.addEventListener("online", checkRelease);
 setInterval(checkRelease, 300000);
+
+function releaseNotice() {
+  try {
+    if (localStorage.getItem("release-alerts-v1-" + d.id)) return "";
+  } catch {}
+  return `<section class="releaseNotice" role="status"><div><strong>Workspace updated</strong>
+    <p>Notifications now work across devices. Choose Enable alerts on each device, then Test alert to check delivery.</p></div>
+    ${btn("dismissRelease", "Dismiss", "quiet")}</section>`;
+}
