@@ -288,7 +288,7 @@ function render() {
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", deviceAlerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("testAlert", "Test alert", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${releaseNotice()}${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", deviceAlerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("testAlert", "Test alert", "quiet")}${btn("calendar", "Google Calendar", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${releaseNotice()}${body}</main>`;
   if (page === "Tasks") filter();
   document.querySelectorAll(".preview").forEach((el) => observer.observe(el));
 }
@@ -489,7 +489,7 @@ document.onsubmit = async (e) => {
   }
   api(action, payload);
 };
-document.onclick = (e) => {
+document.onclick = async (e) => {
   const el = e.target.closest("[data-action]");
   if (!el) return;
   const { action: a, id } = el.dataset;
@@ -506,6 +506,19 @@ document.onclick = (e) => {
   const t = d.tasks.find((x) => x.id === id) || {},
     p = d.projects.find((x) => x.id === id) || {};
   switch (a) {
+    case "calendar":
+      return calendarDialog("status");
+    case "enableCalendar":
+      return calendarDialog("enable");
+    case "disconnectCalendar":
+      return calendarDialog("disconnect");
+    case "copyCalendar": {
+      const link = $("#calendarLink");
+      link.select();
+      try { await navigator.clipboard.writeText(link.value); el.textContent = "Copied"; }
+      catch { notify("Copy the selected link manually."); }
+      return;
+    }
     case "password":
       return show(
         "Change password",
@@ -1195,4 +1208,26 @@ function releaseNotice() {
   return `<section class="releaseNotice" role="status"><div><strong>Workspace updated</strong>
     <p>Notifications now work across devices. Choose Enable alerts on each device, then Test alert to check delivery.</p></div>
     ${btn("dismissRelease", "Dismiss", "quiet")}</section>`;
+}
+
+async function calendarDialog(mode) {
+  if (mode === "disconnect" && !confirm("Revoke this link for all calendar subscribers? Remove the calendar in Google Calendar too.")) return;
+  show("Google Calendar", "<p>Checking your calendar link…</p>");
+  const opening = modalVersion;
+  try {
+    const { path } = await requestData("calendar", { mode });
+    if (!modal.open || opening !== modalVersion) return;
+    const summary = admin ? "All open team tasks, including titles and assignee names" : "Your open task titles";
+    show("Google Calendar", `<p>${summary} appear as all-day events on their due dates. Edit tasks in the ERP. Google refreshes periodically, so changes can take time.</p>
+      <p>Anyone with this private link can read these deadlines. Keep it private.</p>` +
+      (path ? `<label>Private calendar URL<input id="calendarLink" readonly value="${esc(location.origin + path)}"></label>
+        ${btn("copyCalendar", "Copy link", "primary")}
+        <p>On a computer, open <a href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener noreferrer">Google Calendar → From URL</a>, paste the link and select <strong>Add calendar</strong>.</p>
+        <p>On Android, select Aerovhyn deadlines in the same Google account and enable sync.</p>
+        ${btn("disconnectCalendar", "Revoke link", "quiet")}`
+        : (mode === "disconnect" ? "<p>Link revoked. Remove the old subscription in Google Calendar.</p>" : "") +
+          btn("enableCalendar", "Create private sync link", "primary")));
+  } catch (error) {
+    if (modal.open && opening === modalVersion) show("Google Calendar", esc(error.message));
+  }
 }

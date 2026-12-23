@@ -1,3 +1,4 @@
+import { calendarPath } from "./calendar.mjs";
 import { stagePart, assemble, cleanup, cleanupTickets } from "../parts.mjs";
 import {
   saveMedia,
@@ -285,6 +286,17 @@ export async function handle(req, store, context) {
       }
       return await readMedia(store, post.media);
     }
+    if (a === "calendar") {
+      const u = users[id];
+      check(["status", "enable", "disconnect"].includes(b.mode), "Invalid calendar action", 400);
+      if ((b.mode === "enable" && !u.calendarToken) || (b.mode === "disconnect" && u.calendarToken)) {
+        if (b.mode === "enable") u.calendarToken = randomBytes(32).toString("hex");
+        else delete u.calendarToken;
+        const saved = await store.setJSON("workspace.json", d, { onlyIfMatch: record.etag });
+        check(saved.modified, "Workspace changed. Please retry.", 409);
+      }
+      return reply({ path: u.calendarToken ? calendarPath(u.calendarToken) : null });
+    }
     if (a === "subscribe" || a === "unsubscribe") {
       if (a === "subscribe") {
         check(!b.account || b.account === id);
@@ -385,6 +397,7 @@ export async function handle(req, store, context) {
         d.updates = [];
         d.history = [];
         for (const member of members) {
+          delete users[member].calendarToken;
           delete users[member].auth;
           users[member].sessionEpoch = (users[member].sessionEpoch ?? 0) + 1;
         }
@@ -522,7 +535,10 @@ export async function handle(req, store, context) {
       if (a === "person") {
         topic = "Account";
         targets.push(b.user);
-        if (b.password || b.disabled) delete users[b.user].push;
+        if (b.password || b.disabled) {
+          delete users[b.user].push;
+          delete users[b.user].calendarToken;
+        }
       }
       if (label) d.history.unshift({ ...entry, text: label });
       d.history.length = Math.min(300, d.history.length);

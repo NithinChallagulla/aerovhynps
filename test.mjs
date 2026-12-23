@@ -117,6 +117,26 @@ assert.equal(files.get(db.data.files.taran).tasks.length, 1);
 assert.equal(files.get(db.data.files.pranav).tasks.length, 0);
 assert.equal((await call(j, "load")).projects.length, 0);
 assert.equal((await call(i, "load")).projects.length, 1);
+const { feed } = await import("./netlify/functions/calendar.mjs");
+const calendar = (cookie, mode) => call(cookie, "calendar", { mode });
+const readCalendar = path => feed(new Request("https://example.org" + path), async () => ({
+  records: { ...Object.fromEntries(files), "workspace.json": db.data },
+}));
+assert.equal((await calendar(i, "status")).path, null);
+const link = (await calendar(i, "enable")).path;
+assert.equal((await calendar(i, "enable")).path, link);
+assert.equal((await readCalendar(link + "x")).status, 404);
+const original = files.get(db.data.files.taran).tasks[0];
+const content = await (await readCalendar(link)).text();
+assert(content.includes("UID:" + original.id));
+assert(content.includes("DTSTART;VALUE=DATE:" + original.due.replaceAll("-", "")));
+const otherLink = (await calendar(j, "enable")).path;
+assert(!(await (await readCalendar(otherLink)).text()).includes(original.id));
+const team = (await calendar(a, "enable")).path;
+assert((await (await readCalendar(team)).text()).includes(original.id));
+assert(!JSON.stringify(await call(a, "load")).includes("calendarToken"));
+await calendar(i, "disconnect");
+assert.equal((await readCalendar(link)).status, 404);
 const key = await call(i, "pushKey");
 assert.equal(key.key.length, 87);
 await call(i, "subscribe", { sub: { endpoint: "https://example.org/" } }, 400);

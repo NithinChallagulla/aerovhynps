@@ -50,3 +50,12 @@ sends a best-effort pause. Closing the browser does not imply explicit logout.
 A missing login time means tracking began after sign-in. Sign-out revokes other
 sessions for that account. Logging failures do not block authentication and
 can leave gaps in the report. Check function warnings if entries are missing.
+
+## Google Calendar
+
+Use Google Calendar in the ERP header to create a private, read-only calendar URL.
+Subscribe once from Google Calendar on a computer under Other calendars → From URL.
+The feed includes open task titles and due dates, plus assignees for admins who
+see the whole team. Google controls refresh timing. The link works without a
+login and stays valid after logout. Revoke it in the ERP to stop new reads,
+then unsubscribe in Google Calendar to remove the cached calendar.
