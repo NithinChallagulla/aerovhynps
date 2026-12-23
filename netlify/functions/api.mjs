@@ -606,6 +606,7 @@ export async function handle(req, store, context) {
         ? cleanupTickets(id, deletedMedia)
         : undefined,
       alerts: subscriptions(users[id]).length > 0,
+      calendarEnabled: !!users[id].calendarToken,
       alertDevices: subscriptions(users[id]).map(s => hash(s.endpoint)),
       updates: allPosts()
         .filter(visible)

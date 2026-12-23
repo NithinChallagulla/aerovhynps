@@ -53,8 +53,9 @@ can leave gaps in the report. Check function warnings if entries are missing.
 
 ## Google Calendar
 
-Use Google Calendar in the ERP header to create a private, read-only calendar URL.
-Subscribe once from Google Calendar on a computer under Other calendars → From URL.
+Choose Connect Google Calendar in the ERP header and confirm in Google.
+Manage Google Calendar lets you reopen setup or revoke the link. If your phone
+skips the prompt, connect on a computer using the same Google account.
 The feed includes open task titles and due dates, plus assignees for admins who
 see the whole team. Google controls refresh timing. The link works without a
 login and stays valid after logout. Revoke it in the ERP to stop new reads,
