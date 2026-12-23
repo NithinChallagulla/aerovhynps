@@ -288,7 +288,7 @@ function render() {
         : admin && ["Overview", "Tasks"].includes(page)
           ? btn("task", "+ New task", "primary")
           : "";
-  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", deviceAlerts ? "Alerts on" : "Enable alerts", "quiet")}<span id="testAlert">${deviceAlerts ? btn("testAlert", "Test alert", "quiet") : ""}</span>${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${releaseNotice()}${body}</main>`;
+  app.innerHTML = `<aside>${brand}<small>${admin ? "ADMIN" : "INTERN"} WORKSPACE</small><nav>${pages.map((p, i) => btn(p === "Chats" ? "Chats" : p, ["◫", "☑", "◇", "✧", "◎", "◷"][i] + "　" + p, page === p ? "active" : "")).join("")}</nav><footer>${name(d.id)}${btn("logout", "Sign out")}</footer></aside><main><header><div><small>${new Date().toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" })}</small><h1>${page}</h1></div><div>${installButton()}${btn("alerts", deviceAlerts ? "Alerts on" : "Enable alerts", "quiet")}${btn("testAlert", "Test alert", "quiet")}${btn("password", "Password", "quiet")}${btn("load", "Refresh", "quiet")}${add}</div></header>${releaseNotice()}${body}</main>`;
   if (page === "Tasks") filter();
   document.querySelectorAll(".preview").forEach((el) => observer.observe(el));
 }
@@ -558,6 +558,8 @@ document.onclick = (e) => {
       try { localStorage.setItem("release-alerts-v1-" + d.id, "seen"); } catch {}
       el.closest(".releaseNotice").remove();
       return;
+    case "repairAlerts":
+      return enableAlerts(true, true, true);
     case "testAlert":
       return enableAlerts(true, true);
     case "alerts":
@@ -700,7 +702,6 @@ function markAlertsEnabled(account) {
   const button = $('[data-action="alerts"]');
   if (button) {
     button.textContent = "Alerts on";
-    $("#testAlert").innerHTML = btn("testAlert", "Test alert", "quiet");
   }
   try { localStorage.setItem("alertOwner", account); } catch {}
 }
@@ -724,20 +725,36 @@ async function checkAlerts(account) {
   }
 }
 
-async function enableAlerts(test = true, testing = false) {
+function alertStatus(id, message) {
+  const status = $("#alertStatus");
+  if (id && status?.dataset.test === id) status.textContent = message;
+}
+
+async function enableAlerts(test = true, testing = false, repair = false) {
   if (changingAlerts) return;
   changingAlerts = true;
   const account = d.id;
+  const testId = test && (testing || !deviceAlerts) ? crypto.randomUUID() : null;
+  const status = message => testId ? alertStatus(testId, message) : notify(message);
+  if (testId) {
+    if (modal.open) modal.close();
+    show("Notification test", `<p id="alertStatus" role="status" data-test="${testId}">Checking permission and registering this device…</p>
+      <p>On Android, allow notifications for Chrome and the installed Aerovhyn app in Settings. Check this site's permission in Chrome too.</p>
+      ${btn("repairAlerts", "Reset this device and retry", "quiet")}`);
+  }
   try {
     if (!window.PushManager || !window.Notification || !navigator.serviceWorker)
-      return notify("Push alerts require a supported browser and HTTPS.");
+      return status("Push alerts require a supported browser and HTTPS.");
     if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted")
-      return notify("Allow notifications for this site in Chrome and in Android settings.");
-    const reg = await navigator.serviceWorker.ready;
+      return status("Notifications are blocked or permission was dismissed. Allow notifications, then retry.");
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, reject) => setTimeout(() => reject(Error("Notification service unavailable. Reload and retry.")), 15000)),
+    ]);
     const manager = reg.pushManager;
     let sub = await manager.getSubscription();
     if (account !== d?.id) return;
-    if (deviceAlerts && sub && test && !testing) {
+    if (!testId && test && sub) {
       if (!confirm("Turn off alerts on this device?")) return;
       await requestData("unsubscribe", { endpoint: sub.endpoint });
       deviceAlerts = false;
@@ -752,23 +769,28 @@ async function enableAlerts(test = true, testing = false) {
       c => c.charCodeAt(0),
     );
     const current = new Uint8Array(sub?.options.applicationServerKey ?? []);
-    if (sub && (current.length !== bytes.length || current.some((b, i) => b !== bytes[i]))) {
+    if (sub && (repair || current.length !== bytes.length || current.some((b, i) => b !== bytes[i]))) {
+      await requestData("unsubscribe", { endpoint: sub.endpoint });
       await sub.unsubscribe();
+      deviceAlerts = false;
       sub = null;
     }
     sub ??= await manager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
     if (account !== d?.id) return;
-    const result = await requestData("subscribe", { sub: sub.toJSON(), test, account });
+    const result = await requestData("subscribe", { sub: sub.toJSON(), test, account, testId });
     if (account !== d?.id) return;
     markAlertsEnabled(account);
     if (test && !result.tested) {
-      await sub.unsubscribe();
-      deviceAlerts = false;
-      render();
-      notify("Test failed. Tap Enable alerts to register again.");
-    } else if (test) notify("Test sent. Check your notifications.");
+      status("The push service rejected the test or timed out. Reset this device and retry.");
+    } else if (test && $("#alertStatus")?.dataset.received !== testId) {
+      status("Push service accepted the test. Waiting for this device…");
+      setTimeout(() => {
+        if ($("#alertStatus")?.dataset.received !== testId)
+          status("No receipt from this device yet. Reset this device and retry.");
+      }, 20000);
+    }
   } catch (e) {
-    notify(e.message);
+    status(e.name + ": " + e.message);
   } finally {
     changingAlerts = false;
   }
@@ -789,6 +811,16 @@ if (navigator.serviceWorker) {
     .register("/sw.js", { updateViaCache: "none" })
     .catch(() => notify("Installation unavailable. Reload to retry."));
   navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.type === "alertReceipt") {
+      const target = $("#alertStatus");
+      if (target && target.dataset.test === e.data.testId) {
+        target.dataset.received = e.data.testId;
+        alertStatus(e.data.testId, e.data.shown
+          ? "Push received. Chrome accepted the display request. If no alert appeared, check system notification settings."
+          : "Push received, but Chrome could not display it. Check notification permissions.");
+      }
+      return;
+    }
     if (d?.tasks && !modal.open) {
       openTopic(e.data);
       api("load");

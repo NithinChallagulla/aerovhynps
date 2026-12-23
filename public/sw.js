@@ -19,14 +19,24 @@ self.addEventListener("fetch", (e) => {
     );
 });
 self.addEventListener("push", (e) => {
-  const topic = e.data?.json()?.topic || "Workspace";
-  e.waitUntil(
-    self.registration.showNotification("Aerovhyn · " + topic, {
-      body: "Open your workspace to see what changed.",
-      icon: "/app192.png",
-      data: topic,
-    }),
-  );
+  const { topic = "Workspace", testId } = e.data?.json() ?? {};
+  e.waitUntil((async () => {
+    let shown = false;
+    try {
+      await self.registration.showNotification("Aerovhyn · " + topic, {
+        body: testId ? "Notifications are working on this device." : "Open your workspace to see what changed.",
+        icon: "/app192.png",
+        data: topic,
+      });
+      shown = true;
+    } finally {
+      if (testId) {
+        const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const client of windows)
+          client.postMessage({ type: "alertReceipt", testId, shown });
+      }
+    }
+  })());
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

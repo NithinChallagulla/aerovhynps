@@ -95,9 +95,9 @@ export function removeEndpoint(user, endpoint) {
   if (remaining.length) user.push = remaining;
   else delete user.push;
 }
-export async function sendAlert(vapid, sub, topic) {
+export async function sendAlert(vapid, sub, topic, testId) {
   try {
-    await webpush.sendNotification(sub, JSON.stringify({ topic }), {
+    await webpush.sendNotification(sub, JSON.stringify({ topic, testId }), {
       vapidDetails: { subject: "https://erp.aerovhyn.in", ...vapid },
       TTL: 3600,
       urgency: "high",

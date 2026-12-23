@@ -301,7 +301,8 @@ export async function handle(req, store, context) {
       });
       check(saved.modified, "Please retry", 409);
       const tested = a === "subscribe" && b.test === true
-        ? await sendAlert(d.vapid, users[id].push.at(-1), "Test alert")
+        ? await sendAlert(d.vapid, users[id].push.at(-1), "Test alert",
+            typeof b.testId === "string" && /^[a-f0-9-]{36}$/.test(b.testId) ? b.testId : undefined)
         : undefined;
       return reply({ ok: true, tested });
     }
